@@ -2,6 +2,10 @@
 
 Free, open-source application monitoring and isolation for Windows 11. One unified free edition for everyone; no paid tiers, subscriptions, advertisements, accounts or cloud requirements.
 
+## Development
+
+AppIsolation is developed with assistance from **ChatGPT (OpenAI)**. The main application, interface and policy logic are written in **Blood**. A small **C / Win32** layer is used only where direct access to Windows APIs is required.
+
 > Development status: 0.2.0-dev. Not a security product yet. The current build takes a bounded, read-only process snapshot and counts established IPv4 TCP connections. It does not sandbox, block or modify applications. Do not rely on it to protect a computer.
 
 ## Current implementation
