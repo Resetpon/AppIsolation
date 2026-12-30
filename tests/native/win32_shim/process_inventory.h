@@ -2,7 +2,7 @@
 #define APPI_TEST_PROCESS_INVENTORY_H
 #include <stddef.h>
 #include <stdint.h>
-#define AI_PROCESS_IMAGE_NAME_UNITS 80u
+#define AI_PROCESS_IMAGE_NAME_UNITS 260u
 #define AI_PROCESS_PATH_UNITS 2048u
 typedef struct ai_process_record {
     uint32_t pid;
