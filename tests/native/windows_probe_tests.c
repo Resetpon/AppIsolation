@@ -40,6 +40,7 @@ static test_process g_test_processes[16];
 static unsigned g_tcp_states[16];
 static DWORD g_tcp_pids[16];
 static unsigned g_tcp_entries;
+static DWORD g_tcp_reported_bytes;
 static unsigned g_tcp_call_count;
 static DWORD g_last_error;
 
@@ -342,6 +343,9 @@ DWORD GetExtendedTcpTable(
         output->table[i].dwState = g_tcp_states[i];
         output->table[i].dwOwningPid = g_tcp_pids[i];
     }
+    if (g_tcp_reported_bytes != 0u) {
+        *size = g_tcp_reported_bytes;
+    }
     return NO_ERROR;
 }
 
@@ -357,6 +361,7 @@ static void reset(void) {
     memset(g_tcp_states, 0, sizeof(g_tcp_states));
     memset(g_tcp_pids, 0, sizeof(g_tcp_pids));
     g_tcp_entries = 0u;
+    g_tcp_reported_bytes = 0u;
     g_tcp_call_count = 0u;
     g_last_error = ERROR_SUCCESS;
 
@@ -638,6 +643,26 @@ static void test_process_tcp_counts(void) {
     assert(ai_process_tcp_counts(&failed_row, 1u, 1u, &total, &error) == ERROR_NOT_ENOUGH_MEMORY);
     assert(error == ERROR_NOT_ENOUGH_MEMORY);
     assert(total == 0u && failed_row.established_tcp_count == 0u);
+
+    reset();
+    g_tcp_entries = 2u;
+    g_tcp_states[0] = MIB_TCP_STATE_ESTAB;
+    g_tcp_states[1] = MIB_TCP_STATE_ESTAB;
+    g_tcp_pids[0] = 123u;
+    g_tcp_pids[1] = 123u;
+    failed_row.established_tcp_count = 99u;
+    g_tcp_reported_bytes = (DWORD)(sizeof(DWORD) + sizeof(MIB_TCPROW_OWNER_PID));
+    assert(ai_process_tcp_counts(&failed_row, 1u, 1u, &total, &error) == ERROR_INVALID_DATA);
+    assert(error == ERROR_INVALID_DATA && total == 0u);
+    assert(failed_row.established_tcp_count == 0u);
+    assert(g_heap_alloc_count == 1u && g_heap_free_count == 1u);
+
+    reset();
+    g_tcp_entries = 1u;
+    g_tcp_reported_bytes = (DWORD)(sizeof(DWORD) - 1u);
+    assert(ai_process_tcp_counts(&failed_row, 1u, 1u, &total, &error) == ERROR_INVALID_DATA);
+    assert(error == ERROR_INVALID_DATA && total == 0u);
+    assert(g_heap_alloc_count == 1u && g_heap_free_count == 1u);
 
     reset();
     g_mode = TEST_TCP_QUERY_FAIL;

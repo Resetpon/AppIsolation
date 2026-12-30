@@ -265,14 +265,14 @@ static DWORD ai_load_tcp_table(PMIB_TCPTABLE_OWNER_PID *out_table, DWORD *out_by
         (void)HeapFree(GetProcessHeap(), 0u, table);
         return result;
     }
-    if (actual_bytes > required
-        || table->dwNumEntries > ((size_t)required - table_offset) / sizeof(MIB_TCPROW_OWNER_PID)) {
+    if ((size_t)actual_bytes < table_offset || actual_bytes > required
+        || table->dwNumEntries > ((size_t)actual_bytes - table_offset) / sizeof(MIB_TCPROW_OWNER_PID)) {
         (void)HeapFree(GetProcessHeap(), 0u, table);
         return ERROR_INVALID_DATA;
     }
 
     *out_table = table;
-    *out_bytes = required;
+    *out_bytes = actual_bytes;
     return NO_ERROR;
 }
 
