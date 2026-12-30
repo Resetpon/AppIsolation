@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.3-dev — File hash and Authenticode trust inspection
+
+- Add an on-demand SHA-256 file inspection module using Windows CNG BCrypt and bounded 64 KiB reads.
+- Evaluate Authenticode trust through WinVerifyTrust using the same open file handle used for hashing.
+- Distinguish trusted, unsigned and not-trusted/unverifiable signature results and preserve the raw WinTrust status.
+- Disable online certificate retrieval and revocation checking; show this limitation in the UI and security model.
+- Extend the Blood Process Inspector with file size, SHA-256, signature state and low-level error details.
+- Add portable API-shim tests for chunking, result mapping and cleanup. These do not replace Windows CNG/trust-store validation.
+- Keep publisher-name and certificate-detail extraction as follow-up work.
+
 ## 0.1.0-dev — Initial development snapshot
 
 - Added Blood package and native UI dashboard shell.

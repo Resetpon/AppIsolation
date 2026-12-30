@@ -2,12 +2,16 @@
 
 ## Current guarantee
 
-The 0.2.2-dev native bridge performs read-only queries:
+The 0.2.3-dev native bridge performs read-only queries:
 
 1. Toolhelp32 process enumeration. Each retained row contains PID, parent PID, thread count, base priority and executable basename. The UI retains at most 512 rows; the native function reports the total count separately so truncation is visible. During refresh, the bridge also attempts to capture process creation FILETIME using PROCESS_QUERY_LIMITED_INFORMATION. A denied or failed query leaves the process visible with an explicit unavailable status and Win32 error.
 2. Established IPv4 TCP connection counting through IP Helper.
 
-The process snapshot is taken at startup and refreshed only after explicit user action. There is no background polling. On-demand inspection opens the selected PID with PROCESS_QUERY_LIMITED_INFORMATION, reads the full image path and process creation FILETIME, compares the path basename with the snapshot name, and compares creation time with the refresh-time baseline when one was captured. A changed timestamp is reported as an instance mismatch. This detects PID reuse after the baseline capture, but it does not make Toolhelp enumeration and the subsequent process open atomic; a same-name PID reuse in that narrow interval can still be mistaken for the original row. When refresh-time access is denied, inspection falls back to the basename check and marks the identity unverified. Neither path nor creation time is a cryptographic identity. Signature verification and file hashing are not implemented.
+The process snapshot is taken at startup and refreshed only after explicit user action. There is no background polling. On-demand process inspection opens the selected PID with PROCESS_QUERY_LIMITED_INFORMATION, reads the full image path and process creation FILETIME, compares the path basename with the snapshot name, and compares creation time with the refresh-time baseline when one was captured. A changed timestamp is reported as an instance mismatch. This detects PID reuse after the baseline capture, but it does not make Toolhelp enumeration and the subsequent process open atomic; a same-name PID reuse in that narrow interval can still be mistaken for the original row. When refresh-time access is denied, inspection falls back to the basename check and marks the identity unverified. Neither path nor creation time is a cryptographic identity.
+
+After an explicit Inspect action, the file identity module opens the executable with GENERIC_READ only and denies concurrent write opens while permitting read/delete sharing. It obtains file size, streams the file through Windows CNG BCrypt SHA-256 in 64 KiB chunks, and converts the 32-byte digest to lowercase hexadecimal. It then invokes the generic Authenticode WinTrust policy with the same open file handle supplied in WINTRUST_FILE_INFO. This reduces the risk of hashing one path target and verifying a different target after path replacement. The UI distinguishes trusted, no-signature and not-trusted/unverifiable results and preserves the raw WinVerifyTrust status.
+
+The trust request is non-interactive and uses WTD_CACHE_ONLY_URL_RETRIEVAL plus WTD_REVOCATION_CHECK_NONE. It does not make network requests for certificate retrieval or online revocation checking. Therefore, a trusted result means that the local Windows Authenticode policy accepted the file with locally available information; it does not establish current certificate revocation status. Signer/publisher-name extraction and certificate detail display are not implemented. A SHA-256 digest is an integrity identifier, not a malware verdict or proof of safety. No file data is written or changed.
 
 The program does not terminate processes, inject code, install drivers, modify files, edit the registry, alter firewall policy or intercept network traffic. The policy evaluator is pure logic and is not connected to enforcement.
 
@@ -18,6 +22,8 @@ The program does not terminate processes, inject code, install drivers, modify f
 - Kernel-level protection or isolation of arbitrary Win32 applications.
 - Protection against local administrators, kernel malware or a compromised Windows kernel.
 - Cryptographically verified process identity; a path and basename match is only a consistency check.
+- Malware verdicts based solely on a file hash or Authenticode status.
+- Online certificate revocation validation; the current check intentionally uses local cached information only.
 
 ## Requirements for future enforcement
 

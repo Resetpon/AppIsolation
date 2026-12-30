@@ -39,4 +39,16 @@ HANDLE OpenProcess(DWORD desired_access,BOOL inherit_handle,DWORD process_id);
 BOOL QueryFullProcessImageNameW(HANDLE process,DWORD flags,LPWSTR image_name,DWORD *size);
 BOOL GetProcessTimes(HANDLE process,FILETIME *creation,FILETIME *exit_time,FILETIME *kernel,FILETIME *user);
 int CompareStringOrdinal(LPCWCH first,int first_len,LPCWCH second,int second_len,BOOL ignore_case);
+typedef const WCHAR *LPCWSTR;
+typedef void *HWND;
+typedef struct _LARGE_INTEGER { int64_t QuadPart; } LARGE_INTEGER;
+#define GENERIC_READ 0x80000000u
+#define FILE_SHARE_READ 0x00000001u
+#define FILE_SHARE_DELETE 0x00000004u
+#define OPEN_EXISTING 3u
+#define FILE_FLAG_SEQUENTIAL_SCAN 0x08000000u
+HANDLE CreateFileW(LPCWSTR path, DWORD access, DWORD share, void *security, DWORD creation, DWORD flags, HANDLE template_file);
+BOOL GetFileSizeEx(HANDLE file, LARGE_INTEGER *size);
+BOOL ReadFile(HANDLE file, void *buffer, DWORD bytes_to_read, DWORD *bytes_read, void *overlapped);
+BOOL CloseHandle(HANDLE handle);
 #endif

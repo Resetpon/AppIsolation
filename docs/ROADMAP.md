@@ -18,7 +18,9 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Capture process creation FILETIME during refresh where query access permits; verify it again during inspection.
 - [ ] Investigate an atomic or event-backed process identity source to close the remaining Toolhelp-to-open race.
 - [ ] Full command line collection with privacy-safe opt-in and explicit sensitive-data handling.
-- [ ] Publisher/signature metadata and SHA-256 identity.
+- [x] On-demand SHA-256 through Windows CNG for the selected executable.
+- [x] On-demand WinVerifyTrust Authenticode trust evaluation on the same opened file handle; local-cache-only and no online revocation check.
+- [ ] Extract signer/publisher name, certificate thumbprint and timestamp details; evaluate catalog-signature handling.
 - [ ] Process start/exit events and parent-child lifecycle tracking.
 - [ ] File and registry event collector with bounded buffers.
 - [ ] Local per-application activity timeline, rotation and export.
