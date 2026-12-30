@@ -6,12 +6,14 @@
 #include <tlhelp32.h>
 #include <iphlpapi.h>
 #include <stdint.h>
+#include <limits.h>
 #include "process_inventory.h"
 
 /*
  * Read-only telemetry bridge for the Blood application.
- * No process handles are opened for modification, no files/registry keys are
- * changed, and no network traffic is intercepted.
+ * Process inspection requests only PROCESS_QUERY_LIMITED_INFORMATION.
+ * No process memory is read or written; no process is suspended or terminated.
+ * No files, registry keys, firewall settings or network traffic are modified.
  */
 
 _Static_assert(sizeof(ai_process_record) == 176u, "ai_process_record ABI layout changed");
@@ -66,7 +68,6 @@ uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity) {
             ai_copy_process_entry(&records[count], &entry);
         }
         ++count;
-        /* Toolhelp's FALSE return is considered normal only for NO_MORE_FILES. */
         SetLastError(ERROR_SUCCESS);
     } while (Process32NextW(snapshot, &entry));
 
@@ -77,6 +78,102 @@ uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity) {
 
 uint32_t ai_process_count(void) {
     return ai_process_snapshot(NULL, 0u);
+}
+
+static uint32_t ai_inspect_fail(uint32_t status, DWORD error, uint32_t *win32_error) {
+    *win32_error = error;
+    return status;
+}
+
+uint32_t ai_process_inspect(
+    uint32_t pid,
+    const uint16_t *expected_name,
+    size_t expected_name_len,
+    uint16_t *path,
+    size_t path_capacity,
+    uint64_t *creation_time_100ns,
+    uint32_t *win32_error
+) {
+    if (pid == 0u || expected_name == NULL || expected_name_len == 0u
+        || expected_name_len > (size_t)INT_MAX || path == NULL || path_capacity < 2u
+        || path_capacity > (size_t)UINT32_MAX || creation_time_100ns == NULL
+        || win32_error == NULL) {
+        return AI_INSPECT_INVALID_ARGUMENT;
+    }
+
+    *creation_time_100ns = 0u;
+    *win32_error = ERROR_SUCCESS;
+    path[0] = 0u;
+
+    /* Query-only access: deliberately excludes VM_READ/VM_WRITE/TERMINATE rights. */
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (process == NULL) {
+        return ai_inspect_fail(AI_INSPECT_OPEN_FAILED, GetLastError(), win32_error);
+    }
+
+    DWORD path_chars = (DWORD)path_capacity;
+    if (!QueryFullProcessImageNameW(process, 0u, (LPWSTR)path, &path_chars)) {
+        const DWORD error = GetLastError();
+        CloseHandle(process);
+        path[0] = 0u;
+        return ai_inspect_fail(
+            error == ERROR_INSUFFICIENT_BUFFER ? AI_INSPECT_PATH_TOO_LONG : AI_INSPECT_PATH_FAILED,
+            error,
+            win32_error
+        );
+    }
+
+    if (path_chars == 0u || (size_t)path_chars >= path_capacity) {
+        CloseHandle(process);
+        path[0] = 0u;
+        return ai_inspect_fail(AI_INSPECT_PATH_FAILED, ERROR_INVALID_DATA, win32_error);
+    }
+    path[path_chars] = 0u;
+
+    FILETIME creation_time;
+    FILETIME exit_time;
+    FILETIME kernel_time;
+    FILETIME user_time;
+    if (!GetProcessTimes(process, &creation_time, &exit_time, &kernel_time, &user_time)) {
+        const DWORD error = GetLastError();
+        CloseHandle(process);
+        path[0] = 0u;
+        return ai_inspect_fail(AI_INSPECT_TIMES_FAILED, error, win32_error);
+    }
+
+    /* Compare the path basename against the Toolhelp snapshot, ordinally and case-insensitively.
+     * This detects most PID-reuse races instead of silently attaching a different executable. */
+    size_t basename_start = 0u;
+    for (size_t i = 0u; i < (size_t)path_chars; ++i) {
+        if (path[i] == (uint16_t)'\\' || path[i] == (uint16_t)'/') {
+            basename_start = i + 1u;
+        }
+    }
+    const size_t basename_len = (size_t)path_chars - basename_start;
+    const int compare_result = CompareStringOrdinal(
+        (LPCWCH)(path + basename_start),
+        (int)basename_len,
+        (LPCWCH)expected_name,
+        (int)expected_name_len,
+        TRUE
+    );
+    if (compare_result == 0) {
+        const DWORD error = GetLastError();
+        CloseHandle(process);
+        path[0] = 0u;
+        return ai_inspect_fail(AI_INSPECT_PATH_FAILED, error, win32_error);
+    }
+    if (compare_result != CSTR_EQUAL) {
+        CloseHandle(process);
+        path[0] = 0u;
+        return AI_INSPECT_IMAGE_MISMATCH;
+    }
+
+    *creation_time_100ns =
+        ((uint64_t)creation_time.dwHighDateTime << 32u)
+        | (uint64_t)creation_time.dwLowDateTime;
+    CloseHandle(process);
+    return AI_INSPECT_OK;
 }
 
 uint32_t ai_established_tcp_count(void) {
