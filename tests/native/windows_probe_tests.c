@@ -440,6 +440,17 @@ static void test_process_snapshot(void) {
     assert(unavailable.creation_time_100ns == 0u);
     assert(unavailable.identity_error == ERROR_ACCESS_DENIED);
     assert(g_close_count == 1u);
+
+    reset();
+    g_processes = 1u;
+    set_process(0u, 4242u, 4u, 1u, 8, "example.exe");
+    g_inspect_times_fail = 1;
+    ai_process_record time_unavailable;
+    assert(ai_process_snapshot(&time_unavailable, 1u) == 1u);
+    assert(time_unavailable.identity_status == AI_PROCESS_IDENTITY_UNAVAILABLE);
+    assert(time_unavailable.creation_time_100ns == 0u);
+    assert(time_unavailable.identity_error == ERROR_ACCESS_DENIED);
+    assert(g_close_count == 2u); /* process and Toolhelp handles */
 }
 
 static void test_process_inspect(void) {

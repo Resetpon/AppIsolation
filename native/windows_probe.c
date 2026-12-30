@@ -172,11 +172,11 @@ uint32_t ai_process_inspect(
     const uint64_t actual_creation_time_100ns =
         ((uint64_t)creation_time.dwHighDateTime << 32u)
         | (uint64_t)creation_time.dwLowDateTime;
-    *creation_time_100ns = actual_creation_time_100ns;
     /* A nonzero snapshot baseline detects PID reuse after the baseline was captured.
      * Zero means Windows denied or could not provide query access during refresh. */
     if (expected_creation_time_100ns != 0u
         && actual_creation_time_100ns != expected_creation_time_100ns) {
+        *creation_time_100ns = actual_creation_time_100ns;
         CloseHandle(process);
         path[0] = 0u;
         return AI_INSPECT_INSTANCE_MISMATCH;
@@ -208,6 +208,7 @@ uint32_t ai_process_inspect(
         return AI_INSPECT_IMAGE_MISMATCH;
     }
 
+    *creation_time_100ns = actual_creation_time_100ns;
     CloseHandle(process);
     return AI_INSPECT_OK;
 }
