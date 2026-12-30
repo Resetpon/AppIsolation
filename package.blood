@@ -1,0 +1,26 @@
+Package {
+    name: "appisolation"
+    version: "0.1.1"
+    toolchain: "0.0.28"
+    entry: "appisolation.main"
+    windows: Windows {
+        product: "AppIsolation"
+        description: "Free, local-first application monitoring and isolation for Windows 11"
+        company: "AppIsolation contributors"
+    }
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+    ]
+    ffi: Ffi {
+        symbols: ["ai_process_count", "ai_established_tcp_count"]
+        windows: Link {
+            c_sources: ["native/windows_probe.c"]
+            libs: ["iphlpapi"]
+        }
+    }
+}

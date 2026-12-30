@@ -1,0 +1,38 @@
+namespace appisolation.policy
+
+test "default policy observes reads but asks before network and modifications" {
+    let policy = Policy {}
+    assert evaluate(policy, Action.FileRead) == Decision.Observe
+    assert evaluate(policy, Action.NetworkConnect) == Decision.AskUser
+    assert evaluate(policy, Action.FileWrite) == Decision.AskUser
+    assert evaluate(policy, Action.RegistryWrite) == Decision.AskUser
+    assert evaluate(policy, Action.ChildProcessStart) == Decision.AskUser
+}
+
+test "explicit network allow rule changes only network decision" {
+    let policy = Policy { allow_network: true }
+    assert evaluate(policy, Action.NetworkConnect) == Decision.Observe
+    assert evaluate(policy, Action.FileWrite) == Decision.AskUser
+}
+
+test "explicit network deny takes precedence over allow" {
+    let policy = Policy { allow_network: true, block_network: true }
+    assert evaluate(policy, Action.NetworkConnect) == Decision.Block
+}
+
+test "file and registry write denials are independent" {
+    let file_policy = Policy { block_file_writes: true }
+    assert evaluate(file_policy, Action.FileWrite) == Decision.Block
+    assert evaluate(file_policy, Action.RegistryWrite) == Decision.AskUser
+
+    let registry_policy = Policy { block_registry_writes: true }
+    assert evaluate(registry_policy, Action.RegistryWrite) == Decision.Block
+    assert evaluate(registry_policy, Action.FileWrite) == Decision.AskUser
+}
+
+test "child-process denial is independent from file modifications" {
+    let policy = Policy { block_child_process_start: true }
+    assert evaluate(policy, Action.ChildProcessStart) == Decision.Block
+    assert evaluate(policy, Action.FileWrite) == Decision.AskUser
+    assert evaluate(policy, Action.RegistryWrite) == Decision.AskUser
+}

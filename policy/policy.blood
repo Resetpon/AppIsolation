@@ -1,0 +1,56 @@
+namespace appisolation.policy
+
+/// Observable actions that the policy engine can evaluate.
+@derive(Copy, Eq)
+pub enum Action {
+    FileRead,
+    FileWrite,
+    RegistryWrite,
+    NetworkConnect,
+    ChildProcessStart,
+}
+
+/// The policy engine returns advice only. Enforcement is deliberately not
+/// connected in the first development milestone.
+@derive(Copy, Eq)
+pub enum Decision {
+    Observe,
+    AskUser,
+    Block,
+}
+
+@derive(Copy, Eq)
+pub struct Policy {
+    observe_file_reads: bool = true,
+    allow_network: bool = false,
+    block_file_writes: bool = false,
+    block_registry_writes: bool = false,
+    block_network: bool = false,
+    block_child_process_start: bool = false,
+}
+
+pub fn evaluate(policy: Policy, action: Action) -> Decision {
+    match action {
+        Action.FileRead => {
+            if policy.observe_file_reads { Decision.Observe } else { Decision.AskUser }
+        }
+        Action.NetworkConnect => {
+            if policy.block_network {
+                Decision.Block
+            } else if policy.allow_network {
+                Decision.Observe
+            } else {
+                Decision.AskUser
+            }
+        }
+        Action.FileWrite => {
+            if policy.block_file_writes { Decision.Block } else { Decision.AskUser }
+        }
+        Action.RegistryWrite => {
+            if policy.block_registry_writes { Decision.Block } else { Decision.AskUser }
+        }
+        Action.ChildProcessStart => {
+            if policy.block_child_process_start { Decision.Block } else { Decision.AskUser }
+        }
+    }
+}

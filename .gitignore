@@ -1,0 +1,11 @@
+dist/
+target/
+.blood/
+*.exe
+*.dll
+*.obj
+*.pdb
+*.ilk
+*.log
+.vscode/
+.idea/

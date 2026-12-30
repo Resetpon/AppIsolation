@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest a user-facing capability for AppIsolation.
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "Requests involving process control, isolation, permissions, or enforcement need a clear threat model and failure-mode analysis."
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user problem does this solve?
+      placeholder: I need to...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you expect.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Area
+      options:
+        - Monitoring
+        - Application isolation
+        - Permissions and rules
+        - Network visibility
+        - User interface
+        - Documentation
+        - Other
+    validations:
+      required: true

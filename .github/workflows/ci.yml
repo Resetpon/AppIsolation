@@ -1,0 +1,51 @@
+name: AppIsolation CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-probe-tests:
+    name: Native Win32 bridge tests (portable shim)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run C tests with strict warnings
+        run: ./scripts/test-native.sh
+
+  blood-windows:
+    name: Blood check, tests, lint and Windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'blood-install.ps1'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.ps1' -OutFile $installer
+          & $installer -Version 0.0.28
+          $bloodBin = Join-Path $env:LOCALAPPDATA 'Programs/Blood/bin'
+          "${bloodBin}" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Check, test, lint and build
+        shell: pwsh
+        run: ./scripts/build.ps1
+      - name: Verify executable exists
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'dist/AppIsolation.exe'
+          if (-not (Test-Path $exe -PathType Leaf)) { throw "Build output missing: $exe" }
+      - name: Upload Windows development build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppIsolation-windows-x64
+          path: dist/AppIsolation.exe
+          if-no-files-found: error
+          retention-days: 14
