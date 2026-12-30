@@ -1,6 +1,6 @@
 Package {
     name: "appisolation"
-    version: "0.1.1"
+    version: "0.2.0"
     toolchain: "0.0.28"
     entry: "appisolation.main"
     windows: Windows {
@@ -17,7 +17,7 @@ Package {
         }
     ]
     ffi: Ffi {
-        symbols: ["ai_process_count", "ai_established_tcp_count"]
+        symbols: ["ai_process_count", "ai_process_snapshot", "ai_established_tcp_count"]
         windows: Link {
             c_sources: ["native/windows_probe.c"]
             libs: ["iphlpapi"]
