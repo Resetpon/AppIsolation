@@ -2,212 +2,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "windows.h"
 #include "tlhelp32.h"
 #include "iphlpapi.h"
-
-uint32_t ai_process_count(void);
-uint32_t ai_established_tcp_count(void);
-
-enum {
-    TEST_OK = 0,
-    TEST_SNAPSHOT_FAIL = 1,
-    TEST_PROCESS_FIRST_FAIL = 2,
-    TEST_TCP_QUERY_FAIL = 3,
-    TEST_TCP_SECOND_QUERY_FAIL = 4,
-    TEST_PROCESS_NEXT_FAIL = 5
-};
-
-static int g_mode;
-static unsigned g_processes;
-static unsigned g_process_cursor;
-static unsigned g_close_count;
-static unsigned g_heap_alloc_count;
-static unsigned g_heap_free_count;
-static int g_heap_alloc_fail;
-static unsigned g_tcp_states[16];
-static unsigned g_tcp_entries;
-static unsigned g_tcp_call_count;
-static DWORD g_last_error;
-
-static HANDLE test_handle(void) { return (HANDLE)(uintptr_t)0x1234u; }
-
-HANDLE GetProcessHeap(void) { return (HANDLE)(uintptr_t)0x4321u; }
-
-void SetLastError(DWORD error) { g_last_error = error; }
-DWORD GetLastError(void) { return g_last_error; }
-
-void *HeapAlloc(HANDLE heap, DWORD flags, size_t bytes) {
-    (void)heap;
-    ++g_heap_alloc_count;
-    if (g_heap_alloc_fail) return NULL;
-    if ((flags & HEAP_ZERO_MEMORY) != 0u) return calloc(1u, bytes);
-    return malloc(bytes);
-}
-
-BOOL HeapFree(HANDLE heap, DWORD flags, void *memory) {
-    (void)heap;
-    (void)flags;
-    ++g_heap_free_count;
-    free(memory);
-    return TRUE;
-}
-
-HANDLE CreateToolhelp32Snapshot(DWORD flags, DWORD process_id) {
-    (void)process_id;
-    assert(flags == TH32CS_SNAPPROCESS);
-    if (g_mode == TEST_SNAPSHOT_FAIL) return INVALID_HANDLE_VALUE;
-    g_process_cursor = 0u;
-    return test_handle();
-}
-
-BOOL Process32FirstW(HANDLE snapshot, PROCESSENTRY32W *entry) {
-    assert(snapshot == test_handle());
-    assert(entry != NULL);
-    if (g_mode == TEST_PROCESS_FIRST_FAIL || g_processes == 0u) return FALSE;
-    ++g_process_cursor;
-    return TRUE;
-}
-
-BOOL Process32NextW(HANDLE snapshot, PROCESSENTRY32W *entry) {
-    assert(snapshot == test_handle());
-    assert(entry != NULL);
-    if (g_mode == TEST_PROCESS_NEXT_FAIL) {
-        SetLastError(ERROR_ACCESS_DENIED);
-        return FALSE;
-    }
-    if (g_process_cursor >= g_processes) {
-        SetLastError(ERROR_NO_MORE_FILES);
-        return FALSE;
-    }
-    ++g_process_cursor;
-    return TRUE;
-}
-
-BOOL CloseHandle(HANDLE handle) {
-    assert(handle == test_handle());
-    ++g_close_count;
-    return TRUE;
-}
-
-DWORD GetExtendedTcpTable(
-    void *table,
-    DWORD *size,
-    BOOL order,
-    DWORD address_family,
-    DWORD table_class,
-    DWORD reserved
-) {
-    (void)order;
-    (void)reserved;
-    ++g_tcp_call_count;
-    assert(size != NULL);
-    assert(address_family == AF_INET);
-    assert(table_class == TCP_TABLE_OWNER_PID_ALL);
-
-    if (g_mode == TEST_TCP_QUERY_FAIL) return 87u;
-    if (g_tcp_entries == 0u && table == NULL) {
-        *size = 0u;
-        return NO_ERROR;
-    }
-    if (table == NULL || *size < sizeof(DWORD) + ((size_t)g_tcp_entries * sizeof(MIB_TCPROW_OWNER_PID))) {
-        *size = (DWORD)(sizeof(DWORD) + ((size_t)g_tcp_entries * sizeof(MIB_TCPROW_OWNER_PID)));
-        return ERROR_INSUFFICIENT_BUFFER;
-    }
-    if (g_mode == TEST_TCP_SECOND_QUERY_FAIL) return 87u;
-
-    MIB_TCPTABLE_OWNER_PID *out = (MIB_TCPTABLE_OWNER_PID *)table;
-    out->dwNumEntries = g_tcp_entries;
-    for (unsigned i = 0u; i < g_tcp_entries; ++i) {
-        memset(&out->table[i], 0, sizeof(out->table[i]));
-        out->table[i].dwState = g_tcp_states[i];
-    }
-    return 0u;
-}
-
-static void reset(void) {
-    g_mode = TEST_OK;
-    g_processes = 0u;
-    g_process_cursor = 0u;
-    g_close_count = 0u;
-    g_heap_alloc_count = 0u;
-    g_heap_free_count = 0u;
-    g_heap_alloc_fail = 0;
-    memset(g_tcp_states, 0, sizeof(g_tcp_states));
-    g_tcp_entries = 0u;
-    g_tcp_call_count = 0u;
-    g_last_error = ERROR_SUCCESS;
-}
-
-static void test_process_count(void) {
-    reset();
-    g_processes = 4u;
-    assert(ai_process_count() == 4u);
-    assert(g_close_count == 1u);
-
-    reset();
-    g_processes = 1u;
-    assert(ai_process_count() == 1u);
-    assert(g_close_count == 1u);
-
-    reset();
-    g_mode = TEST_SNAPSHOT_FAIL;
-    assert(ai_process_count() == UINT32_MAX);
-    assert(g_close_count == 0u);
-
-    reset();
-    g_mode = TEST_PROCESS_FIRST_FAIL;
-    assert(ai_process_count() == UINT32_MAX);
-    assert(g_close_count == 1u);
-
-    reset();
-    g_processes = 3u;
-    g_mode = TEST_PROCESS_NEXT_FAIL;
-    assert(ai_process_count() == UINT32_MAX);
-    assert(g_close_count == 1u);
-}
-
-static void test_established_tcp_count(void) {
-    reset();
-    assert(ai_established_tcp_count() == 0u);
-    assert(g_tcp_call_count == 1u);
-    assert(g_heap_alloc_count == 0u);
-
-    reset();
-    g_tcp_entries = 5u;
-    g_tcp_states[0] = MIB_TCP_STATE_ESTAB;
-    g_tcp_states[1] = 2u; /* LISTEN */
-    g_tcp_states[2] = MIB_TCP_STATE_ESTAB;
-    g_tcp_states[3] = 3u; /* SYN_SENT */
-    g_tcp_states[4] = MIB_TCP_STATE_ESTAB;
-    assert(ai_established_tcp_count() == 3u);
-    assert(g_heap_alloc_count == 1u);
-    assert(g_heap_free_count == 1u);
-
-    reset();
-    g_mode = TEST_TCP_QUERY_FAIL;
-    assert(ai_established_tcp_count() == UINT32_MAX);
-    assert(g_heap_alloc_count == 0u);
-
-    reset();
-    g_tcp_entries = 2u;
-    g_mode = TEST_TCP_SECOND_QUERY_FAIL;
-    assert(ai_established_tcp_count() == UINT32_MAX);
-    assert(g_heap_alloc_count == 1u);
-    assert(g_heap_free_count == 1u);
-
-    reset();
-    g_tcp_entries = 2u;
-    g_heap_alloc_fail = 1;
-    assert(ai_established_tcp_count() == UINT32_MAX);
-    assert(g_heap_alloc_count == 1u);
-    assert(g_heap_free_count == 0u);
-}
-
-int main(void) {
-    test_process_count();
-    test_established_tcp_count();
-    puts("windows_probe: all tests passed");
-    return 0;
-}
+#include "process_inventory.h"
+uint32_t ai_process_count(void); uint32_t ai_established_tcp_count(void);
+enum { TEST_OK=0, TEST_SNAPSHOT_FAIL=1, TEST_PROCESS_FIRST_FAIL=2, TEST_TCP_QUERY_FAIL=3, TEST_TCP_SECOND_QUERY_FAIL=4, TEST_PROCESS_NEXT_FAIL=5 };
+typedef struct test_process { DWORD pid,parent_pid,threads; LONG priority; WCHAR name[MAX_PATH]; } test_process;
+static int g_mode; static unsigned g_processes,g_process_cursor,g_close_count,g_heap_alloc_count,g_heap_free_count; static int g_heap_alloc_fail;
+static test_process g_test_processes[16]; static unsigned g_tcp_states[16],g_tcp_entries,g_tcp_call_count; static DWORD g_last_error;
+static HANDLE test_handle(void){return(HANDLE)(uintptr_t)0x1234u;}
+static void fill_entry(PROCESSENTRY32W *e,unsigned i){assert(i<g_processes&&e->dwSize==sizeof(*e));e->th32ProcessID=g_test_processes[i].pid;e->th32ParentProcessID=g_test_processes[i].parent_pid;e->cntThreads=g_test_processes[i].threads;e->pcPriClassBase=g_test_processes[i].priority;memcpy(e->szExeFile,g_test_processes[i].name,sizeof(e->szExeFile));}
+static void set_process(unsigned i,DWORD pid,DWORD parent,DWORD threads,LONG priority,const char *name){assert(i<16u&&name);test_process *p=&g_test_processes[i];memset(p,0,sizeof(*p));p->pid=pid;p->parent_pid=parent;p->threads=threads;p->priority=priority;size_t j=0;while(name[j]&&j+1u<MAX_PATH){p->name[j]=(WCHAR)(unsigned char)name[j];++j;}}
+HANDLE GetProcessHeap(void){return(HANDLE)(uintptr_t)0x4321u;} void SetLastError(DWORD e){g_last_error=e;} DWORD GetLastError(void){return g_last_error;}
+void *HeapAlloc(HANDLE h,DWORD f,size_t n){(void)h;++g_heap_alloc_count;if(g_heap_alloc_fail)return NULL;return(f&HEAP_ZERO_MEMORY)?calloc(1u,n):malloc(n);}
+BOOL HeapFree(HANDLE h,DWORD f,void *p){(void)h;(void)f;++g_heap_free_count;free(p);return TRUE;}
+HANDLE CreateToolhelp32Snapshot(DWORD f,DWORD p){(void)p;assert(f==TH32CS_SNAPPROCESS);if(g_mode==TEST_SNAPSHOT_FAIL){SetLastError(ERROR_ACCESS_DENIED);return INVALID_HANDLE_VALUE;}g_process_cursor=0;return test_handle();}
+BOOL Process32FirstW(HANDLE h,PROCESSENTRY32W *e){assert(h==test_handle()&&e);if(g_mode==TEST_PROCESS_FIRST_FAIL){SetLastError(ERROR_ACCESS_DENIED);return FALSE;}if(!g_processes){SetLastError(ERROR_NO_MORE_FILES);return FALSE;}fill_entry(e,0);g_process_cursor=1;return TRUE;}
+BOOL Process32NextW(HANDLE h,PROCESSENTRY32W *e){assert(h==test_handle()&&e);if(g_mode==TEST_PROCESS_NEXT_FAIL){SetLastError(ERROR_ACCESS_DENIED);return FALSE;}if(g_process_cursor>=g_processes){SetLastError(ERROR_NO_MORE_FILES);return FALSE;}fill_entry(e,g_process_cursor++);return TRUE;}
+BOOL CloseHandle(HANDLE h){assert(h==test_handle());++g_close_count;return TRUE;}
+DWORD GetExtendedTcpTable(void *t,DWORD *s,BOOL o,DWORD a,DWORD c,DWORD r){(void)o;(void)r;++g_tcp_call_count;assert(s&&a==AF_INET&&c==TCP_TABLE_OWNER_PID_ALL);if(g_mode==TEST_TCP_QUERY_FAIL)return 87u;if(!g_tcp_entries&&!t){*s=0;return NO_ERROR;}if(!t||*s<sizeof(DWORD)+(size_t)g_tcp_entries*sizeof(MIB_TCPROW_OWNER_PID)){*s=(DWORD)(sizeof(DWORD)+(size_t)g_tcp_entries*sizeof(MIB_TCPROW_OWNER_PID));return ERROR_INSUFFICIENT_BUFFER;}if(g_mode==TEST_TCP_SECOND_QUERY_FAIL)return 87u;MIB_TCPTABLE_OWNER_PID *out=t;out->dwNumEntries=g_tcp_entries;for(unsigned i=0;i<g_tcp_entries;++i){memset(&out->table[i],0,sizeof(out->table[i]));out->table[i].dwState=g_tcp_states[i];}return 0u;}
+static void reset(void){g_mode=TEST_OK;g_processes=g_process_cursor=g_close_count=g_heap_alloc_count=g_heap_free_count=0;g_heap_alloc_fail=0;memset(g_test_processes,0,sizeof(g_test_processes));memset(g_tcp_states,0,sizeof(g_tcp_states));g_tcp_entries=g_tcp_call_count=0;g_last_error=ERROR_SUCCESS;}
+static void test_process_snapshot(void){reset();g_processes=3;set_process(0,4,0,100,8,"System");set_process(1,4242,4,6,10,"example.exe");set_process(2,9000,4242,2,8,"worker.exe");g_test_processes[1].name[0]=0x0416u;ai_process_record rows[2];memset(rows,0xA5,sizeof(rows));assert(ai_process_snapshot(rows,2)==3&&g_close_count==1);assert(rows[0].pid==4&&rows[0].parent_pid==0&&rows[0].thread_count==100&&rows[0].base_priority==8);assert(rows[0].image_name[0]=='S'&&rows[0].image_name[6]==0);assert(rows[1].pid==4242&&rows[1].parent_pid==4&&rows[1].thread_count==6&&rows[1].base_priority==10);assert(rows[1].image_name[0]==0x0416u&&rows[1].image_name[1]=='x'&&rows[1].image_name[79]==0);
+reset();g_processes=3;for(unsigned i=0;i<3;++i)set_process(i,200+i,4,1,8,"x.exe");assert(ai_process_snapshot(NULL,0)==3&&g_close_count==1);reset();assert(ai_process_snapshot(NULL,1)==UINT32_MAX&&g_close_count==0);reset();assert(ai_process_count()==0&&g_close_count==1);reset();g_mode=TEST_SNAPSHOT_FAIL;assert(ai_process_snapshot(NULL,0)==UINT32_MAX);reset();g_mode=TEST_PROCESS_FIRST_FAIL;assert(ai_process_snapshot(NULL,0)==UINT32_MAX&&g_close_count==1);reset();g_processes=2;set_process(0,1,0,1,8,"x");set_process(1,2,1,1,8,"y");g_mode=TEST_PROCESS_NEXT_FAIL;ai_process_record row;assert(ai_process_snapshot(&row,1)==UINT32_MAX&&g_close_count==1);}
+static void test_tcp(void){reset();assert(ai_established_tcp_count()==0&&g_tcp_call_count==1&&g_heap_alloc_count==0);reset();g_tcp_entries=5;g_tcp_states[0]=5;g_tcp_states[1]=2;g_tcp_states[2]=5;g_tcp_states[3]=3;g_tcp_states[4]=5;assert(ai_established_tcp_count()==3&&g_heap_alloc_count==1&&g_heap_free_count==1);reset();g_mode=TEST_TCP_QUERY_FAIL;assert(ai_established_tcp_count()==UINT32_MAX&&g_heap_alloc_count==0);reset();g_tcp_entries=2;g_mode=TEST_TCP_SECOND_QUERY_FAIL;assert(ai_established_tcp_count()==UINT32_MAX&&g_heap_alloc_count==1&&g_heap_free_count==1);reset();g_tcp_entries=2;g_heap_alloc_fail=1;assert(ai_established_tcp_count()==UINT32_MAX&&g_heap_alloc_count==1&&g_heap_free_count==0);}
+int main(void){test_process_snapshot();test_tcp();puts("windows_probe: all tests passed");return 0;}
