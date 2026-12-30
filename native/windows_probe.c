@@ -16,7 +16,7 @@
  * No files, registry keys, firewall settings or network traffic are modified.
  */
 
-_Static_assert(sizeof(ai_process_record) == 176u, "ai_process_record ABI layout changed");
+_Static_assert(sizeof(ai_process_record) == 536u, "ai_process_record ABI layout changed");
 _Static_assert(sizeof(WCHAR) == sizeof(uint16_t), "Windows WCHAR must be 16 bits");
 
 static void ai_copy_process_entry(ai_process_record *out, const PROCESSENTRY32W *entry) {
@@ -96,7 +96,7 @@ uint32_t ai_process_inspect(
 ) {
     if (pid == 0u || expected_name == NULL || expected_name_len == 0u
         || expected_name_len > (size_t)INT_MAX || path == NULL || path_capacity < 2u
-        || path_capacity > (size_t)UINT32_MAX || creation_time_100ns == NULL
+        || path_capacity > (size_t)INT_MAX || creation_time_100ns == NULL
         || win32_error == NULL) {
         return AI_INSPECT_INVALID_ARGUMENT;
     }
