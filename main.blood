@@ -351,7 +351,7 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
             v.button("refresh", "Refresh snapshot", .RefreshProcesses)
         }
         if s.inventory.failed { v.text("error", "Windows could not enumerate the process snapshot.", ui.StyleId.none()) }
-        if s.refresh_failed { v.text("refresh-error", "Refresh failed; showing the previous successful snapshot.", ui.StyleId.none()) }
+        if s.refresh_failed { v.text("refresh-error", "Refresh or comparison failed; showing the previous successful snapshot.", ui.StyleId.none()) }
         if !s.inventory.failed {
             v.text("count", "${s.inventory.stored} shown · ${s.inventory.total} total · read-only", ui.StyleId.none())
             if s.inventory.truncated { v.text("truncated", "Display limit reached: only the first 512 entries are retained.", ui.StyleId.none()) }
@@ -436,7 +436,7 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         v.text("status", "SNAPSHOT DELTAS  ·  NOT REAL-TIME", ui.StyleId.none())
         v.text("description", "Starts and exits are inferred by comparing successful manual process snapshots. Processes that start and exit between refreshes are not observed.", ui.StyleId.none())
         v.text("activity-count", "${s.events.len()} retained · ${s.event_total} detected · ${s.event_history_pruned} older entries pruned", ui.StyleId.none())
-        if s.refresh_failed { v.text("refresh-error", "The last refresh failed; the previous successful snapshot was retained.", ui.StyleId.none()) }
+        if s.refresh_failed { v.text("refresh-error", "The latest refresh was not accepted; the previous comparison baseline was retained.", ui.StyleId.none()) }
         if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
         if s.events.len() == 0u64 {
             if s.event_capture_failed {
@@ -526,32 +526,37 @@ pub fn main() -> u8 needs { WinProbe } {
                         let next_inventory = collect_processes()
                         if next_inventory.failed {
                             s.refresh_failed = true
-                        } else {
-                            if s.has_snapshot && !s.inventory.failed {
-                                let batch = collect_process_event_batch(
-                                    s.inventory.rows.view_of(),
-                                    s.inventory.stored,
-                                    next_inventory.rows.view_of(),
-                                    next_inventory.stored,
+                        } else if s.has_snapshot && !s.inventory.failed {
+                            let batch = collect_process_event_batch(
+                                s.inventory.rows.view_of(),
+                                s.inventory.stored,
+                                next_inventory.rows.view_of(),
+                                next_inventory.stored,
+                            )
+                            if batch.failed {
+                                s.event_capture_failed = true
+                                s.refresh_failed = true
+                            } else {
+                                let history = append_process_event_history(
+                                    s.events.view_of(),
+                                    batch.rows.view_of(),
+                                    batch.stored,
                                 )
-                                if batch.failed {
-                                    s.event_capture_failed = true
-                                } else {
-                                    let history = append_process_event_history(
-                                        s.events.view_of(),
-                                        batch.rows.view_of(),
-                                        batch.stored,
-                                    )
-                                    s.events = move history.rows
-                                    s.event_history_pruned = s.event_history_pruned + history.pruned + batch.dropped.to_u64()
-                                    s.event_total = s.event_total + batch.stored
-                                    s.compared_snapshots = s.compared_snapshots + 1u64
-                                    s.event_capture_failed = false
-                                }
+                                s.events = move history.rows
+                                s.event_history_pruned = s.event_history_pruned + history.pruned + batch.dropped.to_u64()
+                                s.event_total = s.event_total + batch.stored
+                                s.compared_snapshots = s.compared_snapshots + 1u64
+                                s.event_capture_failed = false
+                                s.inventory = move next_inventory
+                                s.has_snapshot = true
+                                s.refresh_failed = false
+                                s.details = ProcessDetails {}
                             }
+                        } else {
                             s.inventory = move next_inventory
                             s.has_snapshot = true
                             s.refresh_failed = false
+                            s.event_capture_failed = false
                             s.details = ProcessDetails {}
                         }
                     }
