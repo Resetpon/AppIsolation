@@ -24,3 +24,12 @@
 - Updated security model and roadmap to distinguish basename from verified identity.
 
 This remains a read-only snapshot, not continuous process monitoring. Full paths, signer data, hashes, lifecycle events, isolation and enforcement are not implemented.
+
+## 0.2.1-dev — On-demand Process Inspector
+
+- Added full executable path inspection for a selected PID.
+- Uses PROCESS_QUERY_LIMITED_INFORMATION; does not read or modify process memory.
+- Captures process creation FILETIME and compares the executable basename with the original snapshot.
+- Reports access-denied, path, time-query, buffer-size and basename-mismatch conditions separately.
+- Updated README, including the project's ChatGPT-assisted development and Blood implementation language.
+- Documented that a matching basename alone cannot eliminate same-name PID-reuse races.
