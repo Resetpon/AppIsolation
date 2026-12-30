@@ -10,6 +10,7 @@
 
 uint32_t ai_process_count(void);
 uint32_t ai_established_tcp_count(void);
+uint32_t ai_process_tcp_counts(ai_process_record *records,size_t capacity,size_t process_count,uint32_t *established_total,uint32_t *win32_error);
 
 enum {
     TEST_OK = 0,
@@ -37,6 +38,7 @@ static unsigned g_heap_free_count;
 static int g_heap_alloc_fail;
 static test_process g_test_processes[16];
 static unsigned g_tcp_states[16];
+static DWORD g_tcp_pids[16];
 static unsigned g_tcp_entries;
 static unsigned g_tcp_call_count;
 static DWORD g_last_error;
@@ -338,6 +340,7 @@ DWORD GetExtendedTcpTable(
     for (unsigned i = 0u; i < g_tcp_entries; ++i) {
         memset(&output->table[i], 0, sizeof(output->table[i]));
         output->table[i].dwState = g_tcp_states[i];
+        output->table[i].dwOwningPid = g_tcp_pids[i];
     }
     return NO_ERROR;
 }
@@ -352,6 +355,7 @@ static void reset(void) {
     g_heap_alloc_fail = 0;
     memset(g_test_processes, 0, sizeof(g_test_processes));
     memset(g_tcp_states, 0, sizeof(g_tcp_states));
+    memset(g_tcp_pids, 0, sizeof(g_tcp_pids));
     g_tcp_entries = 0u;
     g_tcp_call_count = 0u;
     g_last_error = ERROR_SUCCESS;
@@ -576,6 +580,81 @@ static void test_process_inspect(void) {
     ) == AI_INSPECT_INVALID_ARGUMENT);
 }
 
+static void test_process_tcp_counts(void) {
+    reset();
+    ai_process_record rows[3];
+    memset(rows, 0, sizeof(rows));
+    rows[0].pid = 4242u;
+    rows[1].pid = 9000u;
+    rows[2].pid = 7u;
+    g_tcp_entries = 5u;
+    g_tcp_states[0] = MIB_TCP_STATE_ESTAB; g_tcp_pids[0] = 4242u;
+    g_tcp_states[1] = 2u;                  g_tcp_pids[1] = 4242u;
+    g_tcp_states[2] = MIB_TCP_STATE_ESTAB; g_tcp_pids[2] = 9000u;
+    g_tcp_states[3] = MIB_TCP_STATE_ESTAB; g_tcp_pids[3] = 7777u;
+    g_tcp_states[4] = 3u;                  g_tcp_pids[4] = 9000u;
+
+    uint32_t total = 0u;
+    DWORD error = 999u;
+    assert(ai_process_tcp_counts(rows, 3u, 3u, &total, &error) == NO_ERROR);
+    assert(error == ERROR_SUCCESS);
+    assert(total == 3u);
+    assert(rows[0].established_tcp_count == 1u);
+    assert(rows[1].established_tcp_count == 1u);
+    assert(rows[2].established_tcp_count == 0u);
+    assert(g_tcp_call_count == 2u);
+    assert(g_heap_alloc_count == 1u && g_heap_free_count == 1u);
+
+    reset();
+    ai_process_record collisions[2];
+    memset(collisions, 0, sizeof(collisions));
+    collisions[0].pid = 1u;
+    collisions[1].pid = 1025u; /* Same initial bucket in the PID hash table. */
+    g_tcp_entries = 2u;
+    g_tcp_states[0] = MIB_TCP_STATE_ESTAB; g_tcp_pids[0] = 1u;
+    g_tcp_states[1] = MIB_TCP_STATE_ESTAB; g_tcp_pids[1] = 1025u;
+    assert(ai_process_tcp_counts(collisions, 2u, 2u, &total, &error) == NO_ERROR);
+    assert(total == 2u);
+    assert(collisions[0].established_tcp_count == 1u);
+    assert(collisions[1].established_tcp_count == 1u);
+
+    reset();
+    ai_process_record empty_row;
+    memset(&empty_row, 0xA5, sizeof(empty_row));
+    empty_row.pid = 42u;
+    assert(ai_process_tcp_counts(&empty_row, 1u, 1u, &total, &error) == NO_ERROR);
+    assert(total == 0u && empty_row.established_tcp_count == 0u);
+    assert(g_heap_alloc_count == 0u);
+
+    reset();
+    ai_process_record failed_row;
+    memset(&failed_row, 0, sizeof(failed_row));
+    failed_row.pid = 123u;
+    failed_row.established_tcp_count = 99u;
+    g_tcp_entries = 1u;
+    g_tcp_states[0] = MIB_TCP_STATE_ESTAB;
+    g_tcp_pids[0] = 123u;
+    g_heap_alloc_fail = 1;
+    assert(ai_process_tcp_counts(&failed_row, 1u, 1u, &total, &error) == ERROR_NOT_ENOUGH_MEMORY);
+    assert(error == ERROR_NOT_ENOUGH_MEMORY);
+    assert(total == 0u && failed_row.established_tcp_count == 0u);
+
+    reset();
+    g_mode = TEST_TCP_QUERY_FAIL;
+    assert(ai_process_tcp_counts(&failed_row, 1u, 1u, &total, &error) == ERROR_INVALID_PARAMETER);
+    assert(error == ERROR_INVALID_PARAMETER);
+
+    reset();
+    g_tcp_entries = 2u;
+    g_mode = TEST_TCP_SECOND_QUERY_FAIL;
+    assert(ai_process_tcp_counts(&failed_row, 1u, 1u, &total, &error) == ERROR_INVALID_PARAMETER);
+    assert(g_heap_alloc_count == 1u && g_heap_free_count == 1u);
+
+    reset();
+    assert(ai_process_tcp_counts(NULL, 1u, 0u, &total, &error) == ERROR_INVALID_PARAMETER);
+    assert(ai_process_tcp_counts(rows, 3u, 4u, &total, &error) == ERROR_INVALID_PARAMETER);
+}
+
 static void test_established_tcp_count(void) {
     reset();
     assert(ai_established_tcp_count() == 0u);
@@ -616,6 +695,7 @@ static void test_established_tcp_count(void) {
 int main(void) {
     test_process_snapshot();
     test_process_inspect();
+    test_process_tcp_counts();
     test_established_tcp_count();
     puts("windows_probe: all tests passed");
     return 0;

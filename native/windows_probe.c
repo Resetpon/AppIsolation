@@ -16,8 +16,8 @@
  * No files, registry keys, firewall settings or network traffic are modified.
  */
 
-_Static_assert(sizeof(ai_process_record) == 552u, "ai_process_record ABI layout changed");
-_Static_assert(offsetof(ai_process_record, image_name) == 32u, "ai_process_record field offsets changed");
+_Static_assert(sizeof(ai_process_record) == 560u, "ai_process_record ABI layout changed");
+_Static_assert(offsetof(ai_process_record, image_name) == 36u, "ai_process_record field offsets changed");
 _Static_assert(sizeof(WCHAR) == sizeof(uint16_t), "Windows WCHAR must be 16 bits");
 
 static void ai_copy_process_entry(ai_process_record *out, const PROCESSENTRY32W *entry) {
@@ -213,51 +213,182 @@ uint32_t ai_process_inspect(
     return AI_INSPECT_OK;
 }
 
-uint32_t ai_established_tcp_count(void) {
-    DWORD bytes = 0;
+
+#define AI_TCP_TABLE_MAX_BYTES (32u * 1024u * 1024u)
+#define AI_PROCESS_PID_BUCKET_COUNT 1024u
+
+typedef struct ai_process_pid_bucket {
+    uint32_t pid;
+    uint32_t row_index_plus_one;
+} ai_process_pid_bucket;
+
+static size_t ai_process_pid_hash(uint32_t pid) {
+    return (size_t)((pid * 2654435761u) & (AI_PROCESS_PID_BUCKET_COUNT - 1u));
+}
+
+/* Load one bounded IPv4 owner-PID TCP-table snapshot. */
+static DWORD ai_load_tcp_table(PMIB_TCPTABLE_OWNER_PID *out_table, DWORD *out_bytes) {
+    *out_table = NULL;
+    *out_bytes = 0u;
+
+    DWORD required = 0u;
     DWORD result = GetExtendedTcpTable(
-        NULL,
-        &bytes,
-        FALSE,
-        AF_INET,
-        TCP_TABLE_OWNER_PID_ALL,
-        0
+        NULL, &required, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0
     );
-    if (result == NO_ERROR && bytes == 0) {
-        return 0;
+    if (result == NO_ERROR) {
+        return required == 0u ? NO_ERROR : ERROR_INVALID_DATA;
     }
-    if (result != ERROR_INSUFFICIENT_BUFFER || bytes == 0) {
-        return UINT32_MAX;
+    if (result != ERROR_INSUFFICIENT_BUFFER) {
+        return result;
+    }
+
+    const size_t table_offset = offsetof(MIB_TCPTABLE_OWNER_PID, table);
+    if ((size_t)required < table_offset) {
+        return ERROR_INVALID_DATA;
+    }
+    if (required > AI_TCP_TABLE_MAX_BYTES) {
+        return ERROR_NOT_ENOUGH_MEMORY;
     }
 
     PMIB_TCPTABLE_OWNER_PID table = (PMIB_TCPTABLE_OWNER_PID)HeapAlloc(
-        GetProcessHeap(),
-        HEAP_ZERO_MEMORY,
-        bytes
+        GetProcessHeap(), HEAP_ZERO_MEMORY, (size_t)required
     );
     if (table == NULL) {
-        return UINT32_MAX;
+        return ERROR_NOT_ENOUGH_MEMORY;
     }
 
+    DWORD actual_bytes = required;
     result = GetExtendedTcpTable(
-        table,
-        &bytes,
-        FALSE,
-        AF_INET,
-        TCP_TABLE_OWNER_PID_ALL,
-        0
+        table, &actual_bytes, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0
     );
+    if (result != NO_ERROR) {
+        (void)HeapFree(GetProcessHeap(), 0u, table);
+        return result;
+    }
+    if (actual_bytes > required
+        || table->dwNumEntries > ((size_t)required - table_offset) / sizeof(MIB_TCPROW_OWNER_PID)) {
+        (void)HeapFree(GetProcessHeap(), 0u, table);
+        return ERROR_INVALID_DATA;
+    }
 
-    uint32_t count = UINT32_MAX;
-    if (result == NO_ERROR) {
-        count = 0;
-        for (DWORD i = 0; i < table->dwNumEntries; ++i) {
-            if (table->table[i].dwState == MIB_TCP_STATE_ESTAB && count < UINT32_MAX - 1u) {
-                ++count;
+    *out_table = table;
+    *out_bytes = required;
+    return NO_ERROR;
+}
+
+/* Return a Win32 status; 0 means the PID-mapped IPv4 TCP snapshot is valid. */
+uint32_t ai_process_tcp_counts(
+    ai_process_record *records,
+    size_t capacity,
+    size_t process_count,
+    uint32_t *established_total,
+    uint32_t *win32_error
+) {
+    if (established_total == NULL || win32_error == NULL
+        || (records == NULL && (capacity != 0u || process_count != 0u))
+        || process_count > capacity || process_count > AI_PROCESS_MAX_ROWS) {
+        if (win32_error != NULL) {
+            *win32_error = ERROR_INVALID_PARAMETER;
+        }
+        return ERROR_INVALID_PARAMETER;
+    }
+
+    *established_total = 0u;
+    *win32_error = ERROR_SUCCESS;
+
+    ai_process_pid_bucket buckets[AI_PROCESS_PID_BUCKET_COUNT];
+    ZeroMemory(buckets, sizeof(buckets));
+
+    for (size_t i = 0u; i < process_count; ++i) {
+        records[i].established_tcp_count = 0u;
+        const uint32_t pid = records[i].pid;
+        if (pid == 0u) {
+            continue;
+        }
+
+        size_t slot = ai_process_pid_hash(pid);
+        size_t probes = 0u;
+        while (probes < AI_PROCESS_PID_BUCKET_COUNT
+            && buckets[slot].pid != 0u && buckets[slot].pid != pid) {
+            slot = (slot + 1u) & (AI_PROCESS_PID_BUCKET_COUNT - 1u);
+            ++probes;
+        }
+        if (probes == AI_PROCESS_PID_BUCKET_COUNT) {
+            *win32_error = ERROR_INVALID_DATA;
+            return ERROR_INVALID_DATA;
+        }
+        buckets[slot].pid = pid;
+        buckets[slot].row_index_plus_one = (uint32_t)i + 1u;
+    }
+
+    PMIB_TCPTABLE_OWNER_PID table = NULL;
+    DWORD table_bytes = 0u;
+    DWORD result = ai_load_tcp_table(&table, &table_bytes);
+    if (result != NO_ERROR) {
+        *win32_error = result;
+        return result;
+    }
+    if (table == NULL) {
+        return NO_ERROR;
+    }
+
+    const size_t table_offset = offsetof(MIB_TCPTABLE_OWNER_PID, table);
+    const size_t available_rows =
+        ((size_t)table_bytes - table_offset) / sizeof(MIB_TCPROW_OWNER_PID);
+
+    if ((size_t)table->dwNumEntries > available_rows) {
+        result = ERROR_INVALID_DATA;
+        goto cleanup_tcp_table;
+    }
+
+    for (DWORD i = 0u; i < table->dwNumEntries; ++i) {
+        const MIB_TCPROW_OWNER_PID *connection = &table->table[i];
+        if (connection->dwState != MIB_TCP_STATE_ESTAB) {
+            continue;
+        }
+        if (*established_total == UINT32_MAX) {
+            result = ERROR_ARITHMETIC_OVERFLOW;
+            goto cleanup_tcp_table;
+        }
+        ++(*established_total);
+
+        const uint32_t pid = connection->dwOwningPid;
+        if (pid == 0u || process_count == 0u) {
+            continue;
+        }
+
+        size_t slot = ai_process_pid_hash(pid);
+        size_t probes = 0u;
+        while (probes < AI_PROCESS_PID_BUCKET_COUNT && buckets[slot].pid != 0u) {
+            if (buckets[slot].pid == pid) {
+                const uint32_t row_index = buckets[slot].row_index_plus_one - 1u;
+                if (records[row_index].established_tcp_count == UINT32_MAX) {
+                    result = ERROR_ARITHMETIC_OVERFLOW;
+                    goto cleanup_tcp_table;
+                }
+                ++records[row_index].established_tcp_count;
+                break;
             }
+            slot = (slot + 1u) & (AI_PROCESS_PID_BUCKET_COUNT - 1u);
+            ++probes;
         }
     }
 
-    HeapFree(GetProcessHeap(), 0, table);
-    return count;
+cleanup_tcp_table:
+    (void)HeapFree(GetProcessHeap(), 0u, table);
+    if (result != NO_ERROR) {
+        *win32_error = result;
+        *established_total = 0u;
+        for (size_t i = 0u; i < process_count; ++i) {
+            records[i].established_tcp_count = 0u;
+        }
+    }
+    return result;
+}
+
+uint32_t ai_established_tcp_count(void) {
+    uint32_t total = 0u;
+    uint32_t win32_error = ERROR_SUCCESS;
+    const uint32_t result = ai_process_tcp_counts(NULL, 0u, 0u, &total, &win32_error);
+    return result == NO_ERROR ? total : UINT32_MAX;
 }

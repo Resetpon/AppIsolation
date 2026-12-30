@@ -6,7 +6,7 @@ The production bridge calls Win32 APIs. Portable tests compile the same C source
 
 Run: ./scripts/test-native.sh
 
-The process-probe suite covers successful enumeration, count-only snapshots, capacity truncation, process-field and UTF-16 copying, snapshot-time identity capture, access denial, process-instance mismatch, basename mismatch, API failures and handle cleanup.
+The process-probe suite covers successful enumeration, count-only snapshots, capacity truncation, process-field and UTF-16 copying, snapshot-time identity capture, access denial, process-instance mismatch, basename mismatch, IPv4 TCP owner-PID aggregation, overall counts including unknown PIDs, hash-bucket collision handling, missing process IDs, IP Helper errors, allocation failure and handle cleanup. These tests do not model an atomic process/network snapshot or guarantee consistent ownership during rapid process churn.
 
 The file-identity suite uses API shims to cover bounded 64 KiB reads, empty and multi-chunk files, SHA-256 hex formatting, signed/unsigned/untrusted result mapping, invalid arguments, file-open and size failures, CNG initialization/hash failures, read failures, short/growing file detection, explicit file-pointer rewind, signature verification blocked on seek failure, WinTrust state closure and heap/file-handle cleanup. The shim supplies a deterministic digest; it tests integration plumbing and encoding, not the real BCrypt SHA-256 implementation or the Windows certificate trust store.
 

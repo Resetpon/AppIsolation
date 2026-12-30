@@ -10,6 +10,7 @@ struct ProcessRecord {
     creation_time_100ns: u64,
     identity_status: u32,
     identity_error: u32,
+    established_tcp_count: u32,
     image_name: [u16; 260],
 }
 
@@ -19,6 +20,9 @@ struct ProcessInventory {
     stored: u64 = 0,
     failed: bool = false,
     truncated: bool = false,
+    established_tcp_count: u32 = 0u32,
+    network_available: bool = false,
+    network_error: u32 = 0u32,
 }
 
 struct ProcessDetails {
@@ -45,9 +49,9 @@ const QUERY_FAILED: u32 = 4294967295u32
 extern service WinProbe {
     fn process_count() -> u32 = "ai_process_count"
     fn process_snapshot(mut rows: [ProcessRecord]) -> u32 = "ai_process_snapshot"
+    fn process_tcp_counts(mut rows: [ProcessRecord], process_count: u64, mut established_total: u32, mut win32_error: u32) -> u32 = "ai_process_tcp_counts"
     fn process_inspect(pid: u32, expected_name: [u16], expected_creation_time_100ns: u64, mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
     fn file_inspect(path: [u16], mut sha256_hex: [u16], mut file_size: u64, mut signature_status: u32, mut signature_error: u32, mut win32_error: u32, mut crypto_error: u32) -> u32 = "ai_file_inspect"
-    fn established_tcp_count() -> u32 = "ai_established_tcp_count"
 }
 
 @derive(Copy, Eq)
@@ -58,19 +62,30 @@ enum Msg { Navigate(Page), RefreshProcesses, InspectProcess(u32) }
 struct State {
     inventory: ProcessInventory = ProcessInventory {},
     details: ProcessDetails = ProcessDetails {},
-    established_tcp_count: u32 = 0,
     active_page: Page = Page.Overview,
 }
 
 fn collect_processes() -> ProcessInventory needs { WinProbe } {
     let rows: Vec<ProcessRecord> = Vec.with_capacity(PROCESS_ROW_CAPACITY)
     for _i in 0u64..PROCESS_ROW_CAPACITY {
-        rows.push(ProcessRecord { pid: 0u32, parent_pid: 0u32, thread_count: 0u32, base_priority: 0i32, creation_time_100ns: 0u64, identity_status: 0u32, identity_error: 0u32, image_name: [0u16; 260] })
+        rows.push(ProcessRecord { pid: 0u32, parent_pid: 0u32, thread_count: 0u32, base_priority: 0i32, creation_time_100ns: 0u64, identity_status: 0u32, identity_error: 0u32, established_tcp_count: 0u32, image_name: [0u16; 260] })
     }
     let total: u32 = WinProbe.process_snapshot(mut rows)
     if total == QUERY_FAILED { return ProcessInventory { failed: true } }
     let stored: u64 = std.num.min(total.to_u64(), PROCESS_ROW_CAPACITY)
-    ProcessInventory { rows: move rows, total, stored, failed: false, truncated: total.to_u64() > PROCESS_ROW_CAPACITY }
+    let established_total: u32 = 0u32
+    let network_error: u32 = 0u32
+    let network_status: u32 = WinProbe.process_tcp_counts(mut rows, stored, mut established_total, mut network_error)
+    ProcessInventory {
+        rows: move rows,
+        total,
+        stored,
+        failed: false,
+        truncated: total.to_u64() > PROCESS_ROW_CAPACITY,
+        established_tcp_count: established_total,
+        network_available: network_status == 0u32,
+        network_error,
+    }
 }
 
 fn process_name(row: ProcessRecord) -> str {
@@ -175,11 +190,14 @@ fn draw_overview(s: State, mut v: ui.View<Msg>) {
         v.row("metrics", ui.Box { gap: 28.0 }) { mut v =>
             if s.inventory.failed { metric_card(mut v, "process-card", "RUNNING PROCESSES", "Unavailable", "Windows query failed") }
             else { metric_card(mut v, "process-card", "RUNNING PROCESSES", "${s.inventory.total}", "Manually refreshable snapshot") }
-            if s.established_tcp_count == QUERY_FAILED { metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "Unavailable", "Windows query failed") }
-            else { metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "${s.established_tcp_count}", "Startup snapshot · IPv4 only") }
+            if s.inventory.failed || !s.inventory.network_available {
+                metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "Unavailable", "IP Helper error ${s.inventory.network_error}")
+            } else {
+                metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "${s.inventory.established_tcp_count}", "Per-process owner-PID snapshot")
+            }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.2.3-dev · on-demand process identity", ui.StyleId.none())
+        v.text("build-state", "0.2.4-dev · on-demand process identity", ui.StyleId.none())
         v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
@@ -197,15 +215,20 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
             v.scroll("process-list", ui.Box { h: .Fill, gap: 5.0 }) { mut v =>
                 for i in 0u64..s.inventory.stored {
                     let row: ProcessRecord = s.inventory.rows[i]
-                    v.row_ix(i, ui.Box { gap: 12.0, h: .Fixed(30.0), align: .Center }) { mut v =>
-                        v.text("name", process_name(row), ui.StyleId.none())
-                        v.text("pid", "PID ${row.pid}", ui.StyleId.none())
-                        v.text("parent", "PPID ${row.parent_pid}", ui.StyleId.none())
-                        v.text("identity", if row.identity_status == 1u32 { "Instance time captured" } else { "Instance time unavailable" }, ui.StyleId.none())
-                        if row.identity_status != 1u32 && row.identity_error != 0u32 {
-                            v.text("identity-error", "Query error ${row.identity_error}", ui.StyleId.none())
+                    v.row_ix(i, ui.Box { gap: 4.0, h: .Fixed(52.0) }) { mut v =>
+                        v.row("process-main", ui.Box { gap: 12.0, h: .Fixed(24.0), align: .Center }) { mut v =>
+                            v.text("name", process_name(row), ui.StyleId.none())
+                            v.button("inspect", "Inspect", .InspectProcess(row.pid))
                         }
-                        v.button("inspect", "Inspect", .InspectProcess(row.pid))
+                        v.row("process-meta", ui.Box { gap: 12.0, h: .Fixed(22.0), align: .Center }) { mut v =>
+                            v.text("pid", "PID ${row.pid}", ui.StyleId.none())
+                            v.text("parent", "PPID ${row.parent_pid}", ui.StyleId.none())
+                            v.text("tcp-count", if s.inventory.network_available { "TCP ${row.established_tcp_count}" } else { "TCP n/a" }, ui.StyleId.none())
+                            v.text("identity", if row.identity_status == 1u32 { "Identity captured" } else { "Identity unavailable" }, ui.StyleId.none())
+                            if row.identity_status != 1u32 && row.identity_error != 0u32 {
+                                v.text("identity-error", "Query error ${row.identity_error}", ui.StyleId.none())
+                            }
+                        }
                     }
                 }
             }
@@ -262,7 +285,7 @@ fn draw_rules(mut v: ui.View<Msg>) {
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.2.3-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("version", "Version 0.2.4-dev · one free edition for everyone", ui.StyleId.none())
         v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
         v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
@@ -273,7 +296,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.2.3-dev", ui.StyleId.none())
+            v.text("version", "0.2.4-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>
@@ -302,9 +325,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 }
 pub fn main() -> u8 needs { WinProbe } {
     let inventory = collect_processes()
-    let connections = WinProbe.established_tcp_count()
     provide { ui.WindowHost } {
-        ui.run("AppIsolation", 980.0, 620.0, State { inventory: move inventory, established_tcp_count: connections, active_page: Page.Overview }, draw,
+        ui.run("AppIsolation", 980.0, 620.0, State { inventory: move inventory, active_page: Page.Overview }, draw,
             |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
                 match move msg {
                     .Navigate(page) => s.active_page = page

@@ -23,6 +23,8 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [ ] Extract signer/publisher name, certificate thumbprint and timestamp details; evaluate catalog-signature handling.
 - [ ] Process start/exit events and parent-child lifecycle tracking.
 - [ ] File and registry event collector with bounded buffers.
+- [x] Per-process established IPv4 TCP counts mapped by owner PID in the process snapshot (best-effort; process and TCP snapshots are not atomic).
+- [ ] Per-connection endpoint display, UDP/IPv6 inventory and network activity history.
 - [ ] Local per-application activity timeline, rotation and export.
 
 ## 0.3.x — Rules and user decisions

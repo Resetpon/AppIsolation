@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.4-dev — Per-process IPv4 TCP ownership counts
+
+- Add an IPv4 owner-PID TCP-table query that maps ESTABLISHED connection counts to retained process rows.
+- Keep an overall established-connection total, including connections owned by processes outside the displayed 512-row set.
+- Bound TCP-table allocation to 32 MiB and reject malformed table lengths; report query/allocation errors without failing process enumeration.
+- Replace repeated linear PID scans with a fixed 1,024-bucket lookup table for bounded, predictable aggregation.
+- Refresh network counts alongside the manual process snapshot and show them per application in the Blood UI.
+- Document that process and TCP table queries are not atomic and can briefly disagree during process churn or PID reuse.
+- Add portable tests for PID mapping, hash collisions, overall totals, absent PIDs and query/allocation failures.
+- This is IPv4 ESTABLISHED TCP inventory only; it does not inspect UDP, IPv6, packet contents or connection history.
+
 ## 0.2.3-dev — File hash and Authenticode trust inspection
 
 - Add an on-demand SHA-256 file inspection module using Windows CNG BCrypt and bounded 64 KiB reads.
