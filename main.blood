@@ -53,7 +53,7 @@ struct State {
 fn collect_processes() -> ProcessInventory needs { WinProbe } {
     let rows: Vec<ProcessRecord> = Vec.with_capacity(PROCESS_ROW_CAPACITY)
     for _i in 0u64..PROCESS_ROW_CAPACITY {
-        rows.push(ProcessRecord { pid: 0u32, parent_pid: 0u32, thread_count: 0u32, base_priority: 0i32, image_name: [0u16; 80] })
+        rows.push(ProcessRecord { pid: 0u32, parent_pid: 0u32, thread_count: 0u32, base_priority: 0i32, image_name: [0u16; 260] })
     }
     let total: u32 = WinProbe.process_snapshot(mut rows)
     if total == QUERY_FAILED { return ProcessInventory { failed: true } }
@@ -159,7 +159,7 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                     v.text("image-path", s.details.image_path, ui.StyleId.none())
                     v.text("instance-id", "Creation FILETIME: ${s.details.creation_time_100ns}", ui.StyleId.none())
                     v.text("instance-note", "Creation time identifies the process opened now. The earlier snapshot stores only a basename, so identical-name PID reuse before inspection cannot be ruled out.", ui.StyleId.none())
-                } else {
+                } else if s.details.status != 1u32 && s.details.status != 6u32 {
                     v.text("win32-error", "Windows error: ${s.details.win32_error}", ui.StyleId.none())
                 }
             }
