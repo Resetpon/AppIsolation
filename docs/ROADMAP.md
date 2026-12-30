@@ -22,7 +22,8 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] On-demand WinVerifyTrust Authenticode trust evaluation on the same opened file handle; local-cache-only and no online revocation check.
 - [x] Best-effort certificate subject/issuer, SHA-256 thumbprint and timestamp countersigner display for locally trusted embedded Authenticode signatures.
 - [ ] Catalog-signature discovery and richer signer/certificate-chain diagnostics.
-- [ ] Process start/exit events and parent-child lifecycle tracking.
+- [x] Best-effort start/exit deltas inferred by comparing consecutive successful manual process snapshots; bounded UI history of 512 events.
+- [ ] Real-time lifecycle provider (for example ETW) and parent-child event correlation.
 - [ ] File and registry event collector with bounded buffers.
 - [x] Per-process established IPv4 TCP counts mapped by owner PID in the process snapshot (best-effort; process and TCP snapshots are not atomic).
 - [ ] Per-connection endpoint display, UDP/IPv6 inventory and network activity history.

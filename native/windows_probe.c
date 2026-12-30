@@ -18,6 +18,9 @@
 
 _Static_assert(sizeof(ai_process_record) == 560u, "ai_process_record ABI layout changed");
 _Static_assert(offsetof(ai_process_record, image_name) == 36u, "ai_process_record field offsets changed");
+_Static_assert(sizeof(ai_process_event) == 600u, "ai_process_event ABI layout changed");
+_Static_assert(offsetof(ai_process_event, image_name) == 24u, "ai_process_event field offsets changed");
+_Static_assert(offsetof(ai_process_event, detected_at_utc) == 544u, "ai_process_event field offsets changed");
 _Static_assert(sizeof(WCHAR) == sizeof(uint16_t), "Windows WCHAR must be 16 bits");
 
 static void ai_copy_process_entry(ai_process_record *out, const PROCESSENTRY32W *entry) {
@@ -105,6 +108,225 @@ uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity) {
 
 uint32_t ai_process_count(void) {
     return ai_process_snapshot(NULL, 0u);
+}
+
+
+#define AI_PROCESS_DIFF_BUCKET_COUNT 1024u
+
+typedef struct ai_process_diff_bucket {
+    uint32_t pid;
+    uint32_t row_index_plus_one;
+} ai_process_diff_bucket;
+
+static size_t ai_process_diff_hash(uint32_t pid) {
+    return (size_t)((pid * 2654435761u) & (AI_PROCESS_DIFF_BUCKET_COUNT - 1u));
+}
+
+static size_t ai_process_name_length(const uint16_t *name) {
+    size_t length = 0u;
+    while (length < AI_PROCESS_IMAGE_NAME_UNITS && name[length] != 0u) {
+        ++length;
+    }
+    return length;
+}
+
+static BOOL ai_process_image_name_changed(const ai_process_record *left, const ai_process_record *right) {
+    const size_t left_length = ai_process_name_length(left->image_name);
+    const size_t right_length = ai_process_name_length(right->image_name);
+    if (left_length == 0u || right_length == 0u) {
+        return left_length != right_length ? TRUE : FALSE;
+    }
+    if (left_length > (size_t)INT_MAX || right_length > (size_t)INT_MAX) {
+        return FALSE;
+    }
+    const int comparison = CompareStringOrdinal(
+        (LPCWCH)left->image_name, (int)left_length,
+        (LPCWCH)right->image_name, (int)right_length,
+        TRUE
+    );
+    return comparison == 0 || comparison == CSTR_EQUAL ? FALSE : TRUE;
+}
+
+static void ai_format_event_detection_time(const FILETIME *time_value, uint16_t output[25]) {
+    SYSTEMTIME utc;
+    ZeroMemory(&utc, sizeof(utc));
+    if (!FileTimeToSystemTime(time_value, &utc)) {
+        return;
+    }
+    const WORD year = utc.wYear;
+    output[0] = (uint16_t)('0' + ((year / 1000u) % 10u));
+    output[1] = (uint16_t)('0' + ((year / 100u) % 10u));
+    output[2] = (uint16_t)('0' + ((year / 10u) % 10u));
+    output[3] = (uint16_t)('0' + (year % 10u));
+    output[4] = '-';
+    output[5] = (uint16_t)('0' + (utc.wMonth / 10u));
+    output[6] = (uint16_t)('0' + (utc.wMonth % 10u));
+    output[7] = '-';
+    output[8] = (uint16_t)('0' + (utc.wDay / 10u));
+    output[9] = (uint16_t)('0' + (utc.wDay % 10u));
+    output[10] = ' ';
+    output[11] = (uint16_t)('0' + (utc.wHour / 10u));
+    output[12] = (uint16_t)('0' + (utc.wHour % 10u));
+    output[13] = ':';
+    output[14] = (uint16_t)('0' + (utc.wMinute / 10u));
+    output[15] = (uint16_t)('0' + (utc.wMinute % 10u));
+    output[16] = ':';
+    output[17] = (uint16_t)('0' + (utc.wSecond / 10u));
+    output[18] = (uint16_t)('0' + (utc.wSecond % 10u));
+    output[19] = ' ';
+    output[20] = 'U';
+    output[21] = 'T';
+    output[22] = 'C';
+    output[23] = 0u;
+}
+
+static void ai_emit_process_event(
+    const ai_process_record *row,
+    uint32_t type,
+    const FILETIME *detected_at,
+    ai_process_event *events,
+    size_t event_capacity,
+    uint32_t *stored_count,
+    uint32_t *events_dropped
+) {
+    if ((size_t)*stored_count >= event_capacity) {
+        if (*events_dropped != UINT32_MAX) {
+            ++(*events_dropped);
+        }
+        return;
+    }
+
+    ai_process_event *event = &events[*stored_count];
+    ZeroMemory(event, sizeof(*event));
+    event->type = type;
+    event->pid = row->pid;
+    event->parent_pid = row->parent_pid;
+    event->identity_status = row->identity_status;
+    event->creation_time_100ns = row->creation_time_100ns;
+    memcpy(event->image_name, row->image_name, sizeof(event->image_name));
+    ai_format_event_detection_time(detected_at, event->detected_at_utc);
+    ++(*stored_count);
+}
+
+/* Compare two successful, bounded snapshots. This reports observed deltas, not
+ * real-time ETW events: a process that starts and exits between snapshots is unseen.
+ * Equal PIDs with unavailable timestamps and the same basename are treated as the
+ * same instance because the available evidence cannot prove PID reuse. */
+uint32_t ai_process_diff(
+    const ai_process_record *previous,
+    size_t previous_count,
+    const ai_process_record *current,
+    size_t current_count,
+    ai_process_event *events,
+    size_t event_capacity,
+    uint32_t *events_dropped
+) {
+    if (events_dropped == NULL) {
+        return UINT32_MAX;
+    }
+    *events_dropped = 0u;
+    if (previous_count > AI_PROCESS_MAX_ROWS || current_count > AI_PROCESS_MAX_ROWS
+        || (previous_count > 0u && previous == NULL)
+        || (current_count > 0u && current == NULL)
+        || event_capacity > AI_PROCESS_EVENT_MAX
+        || (event_capacity > 0u && events == NULL)) {
+        return UINT32_MAX;
+    }
+
+    ai_process_diff_bucket current_buckets[AI_PROCESS_DIFF_BUCKET_COUNT];
+    ai_process_diff_bucket previous_buckets[AI_PROCESS_DIFF_BUCKET_COUNT];
+    BOOL current_matched[AI_PROCESS_MAX_ROWS];
+    ZeroMemory(current_buckets, sizeof(current_buckets));
+    ZeroMemory(previous_buckets, sizeof(previous_buckets));
+    ZeroMemory(current_matched, sizeof(current_matched));
+
+    for (size_t i = 0u; i < current_count; ++i) {
+        size_t slot = ai_process_diff_hash(current[i].pid);
+        size_t probes = 0u;
+        while (probes < AI_PROCESS_DIFF_BUCKET_COUNT
+            && current_buckets[slot].row_index_plus_one != 0u
+            && current_buckets[slot].pid != current[i].pid) {
+            slot = (slot + 1u) & (AI_PROCESS_DIFF_BUCKET_COUNT - 1u);
+            ++probes;
+        }
+        if (probes == AI_PROCESS_DIFF_BUCKET_COUNT
+            || current_buckets[slot].row_index_plus_one != 0u) {
+            return UINT32_MAX; /* Invalid or duplicate PID in current snapshot. */
+        }
+        current_buckets[slot].pid = current[i].pid;
+        current_buckets[slot].row_index_plus_one = (uint32_t)i + 1u;
+    }
+
+    for (size_t i = 0u; i < previous_count; ++i) {
+        size_t slot = ai_process_diff_hash(previous[i].pid);
+        size_t probes = 0u;
+        while (probes < AI_PROCESS_DIFF_BUCKET_COUNT
+            && previous_buckets[slot].row_index_plus_one != 0u
+            && previous_buckets[slot].pid != previous[i].pid) {
+            slot = (slot + 1u) & (AI_PROCESS_DIFF_BUCKET_COUNT - 1u);
+            ++probes;
+        }
+        if (probes == AI_PROCESS_DIFF_BUCKET_COUNT
+            || previous_buckets[slot].row_index_plus_one != 0u) {
+            return UINT32_MAX; /* Invalid or duplicate PID in previous snapshot. */
+        }
+        previous_buckets[slot].pid = previous[i].pid;
+        previous_buckets[slot].row_index_plus_one = (uint32_t)i + 1u;
+    }
+
+    FILETIME detected_at;
+    GetSystemTimeAsFileTime(&detected_at);
+    uint32_t stored_count = 0u;
+
+    /* Exits are emitted before starts, so PID reuse appears as an exit/start pair. */
+    for (size_t i = 0u; i < previous_count; ++i) {
+        const ai_process_record *old_row = &previous[i];
+        size_t slot = ai_process_diff_hash(old_row->pid);
+        size_t probes = 0u;
+        while (probes < AI_PROCESS_DIFF_BUCKET_COUNT
+            && current_buckets[slot].row_index_plus_one != 0u
+            && current_buckets[slot].pid != old_row->pid) {
+            slot = (slot + 1u) & (AI_PROCESS_DIFF_BUCKET_COUNT - 1u);
+            ++probes;
+        }
+        if (probes == AI_PROCESS_DIFF_BUCKET_COUNT
+            || current_buckets[slot].row_index_plus_one == 0u) {
+            ai_emit_process_event(
+                old_row, AI_PROCESS_EVENT_EXITED, &detected_at,
+                events, event_capacity, &stored_count, events_dropped
+            );
+            continue;
+        }
+
+        const size_t current_index = (size_t)current_buckets[slot].row_index_plus_one - 1u;
+        const ai_process_record *new_row = &current[current_index];
+        current_matched[current_index] = TRUE;
+        const BOOL creation_time_changed =
+            old_row->creation_time_100ns != 0u
+            && new_row->creation_time_100ns != 0u
+            && old_row->creation_time_100ns != new_row->creation_time_100ns;
+        const BOOL image_name_changed = ai_process_image_name_changed(old_row, new_row);
+        if (creation_time_changed || image_name_changed) {
+            ai_emit_process_event(
+                old_row, AI_PROCESS_EVENT_EXITED, &detected_at,
+                events, event_capacity, &stored_count, events_dropped
+            );
+            ai_emit_process_event(
+                new_row, AI_PROCESS_EVENT_STARTED, &detected_at,
+                events, event_capacity, &stored_count, events_dropped
+            );
+        }
+    }
+
+    for (size_t i = 0u; i < current_count; ++i) {
+        if (!current_matched[i]) {
+            ai_emit_process_event(
+                &current[i], AI_PROCESS_EVENT_STARTED, &detected_at,
+                events, event_capacity, &stored_count, events_dropped
+            );
+        }
+    }
+    return stored_count;
 }
 
 static uint32_t ai_inspect_fail(uint32_t status, DWORD error, uint32_t *win32_error) {

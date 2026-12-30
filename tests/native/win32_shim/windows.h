@@ -50,6 +50,7 @@ HMODULE LoadLibraryW(const WCHAR *name);
 FARPROC GetProcAddress(HMODULE module, LPCSTR name);
 BOOL FreeLibrary(HMODULE module);
 BOOL FileTimeToSystemTime(const FILETIME *file_time, SYSTEMTIME *system_time);
+void GetSystemTimeAsFileTime(FILETIME *file_time);
 HANDLE GetProcessHeap(void);
 void *HeapAlloc(HANDLE heap,DWORD flags,size_t bytes);
 BOOL HeapFree(HANDLE heap,DWORD flags,void *memory);

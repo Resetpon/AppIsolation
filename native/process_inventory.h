@@ -7,6 +7,7 @@
 #define AI_PROCESS_IMAGE_NAME_UNITS 260u
 #define AI_PROCESS_PATH_UNITS 2048u
 #define AI_PROCESS_MAX_ROWS 512u
+#define AI_PROCESS_EVENT_MAX 1024u
 
 /* Flat, fixed-width process entry shared with Blood through the C ABI. */
 typedef struct ai_process_record {
@@ -21,6 +22,19 @@ typedef struct ai_process_record {
     uint16_t image_name[AI_PROCESS_IMAGE_NAME_UNITS];
 } ai_process_record;
 
+#define AI_PROCESS_EVENT_STARTED 1u
+#define AI_PROCESS_EVENT_EXITED 2u
+
+typedef struct ai_process_event {
+    uint32_t type;
+    uint32_t pid;
+    uint32_t parent_pid;
+    uint32_t identity_status;
+    uint64_t creation_time_100ns;
+    uint16_t image_name[AI_PROCESS_IMAGE_NAME_UNITS];
+    uint16_t detected_at_utc[25];
+} ai_process_event;
+
 #define AI_INSPECT_OK 0u
 #define AI_INSPECT_INVALID_ARGUMENT 1u
 #define AI_INSPECT_OPEN_FAILED 2u
@@ -31,6 +45,15 @@ typedef struct ai_process_record {
 #define AI_INSPECT_INSTANCE_MISMATCH 7u
 
 uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity);
+uint32_t ai_process_diff(
+    const ai_process_record *previous,
+    size_t previous_count,
+    const ai_process_record *current,
+    size_t current_count,
+    ai_process_event *events,
+    size_t event_capacity,
+    uint32_t *events_dropped
+);
 uint32_t ai_process_tcp_counts(
     ai_process_record *records,
     size_t capacity,

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.6-dev — Snapshot-derived process activity history
+
+- Add a bounded native process snapshot comparator that infers starts, exits and PID-reuse exit/start pairs across two successful snapshots.
+- Use process creation FILETIME when available and executable-basename consistency as secondary evidence; avoid claiming an identity change when timestamps are unavailable and the basename is unchanged.
+- Stamp detected events with UTC comparison time, explicitly not the exact process start or exit time.
+- Add a 512-record in-memory Activity history in Blood and retain the previous successful snapshot after a failed refresh.
+- Bound native event output to 1,024 records per comparison and expose truncation counts.
+- Add portable tests for starts, exits, PID reuse, PID zero, fallback limitations, duplicate IDs, truncation and timestamp-format failures.
+- Document that this is manual snapshot-delta analysis, not real-time ETW, and misses processes that start and exit between refreshes.
+
 ## 0.2.5-dev — Authenticode signer metadata
 
 - Dynamically resolve WinTrust provider helper APIs after a successful local Authenticode trust result.

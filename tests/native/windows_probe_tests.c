@@ -10,6 +10,9 @@
 
 uint32_t ai_process_count(void);
 uint32_t ai_established_tcp_count(void);
+uint32_t ai_process_diff(const ai_process_record *previous,size_t previous_count,
+ const ai_process_record *current,size_t current_count,ai_process_event *events,
+ size_t event_capacity,uint32_t *events_dropped);
 uint32_t ai_process_tcp_counts(ai_process_record *records,size_t capacity,size_t process_count,uint32_t *established_total,uint32_t *win32_error);
 
 enum {
@@ -43,6 +46,7 @@ static unsigned g_tcp_entries;
 static DWORD g_tcp_reported_bytes;
 static unsigned g_tcp_call_count;
 static DWORD g_last_error;
+static int g_event_time_conversion_fail;
 
 static int g_inspect_open_fail;
 static int g_inspect_path_fail;
@@ -120,6 +124,26 @@ void SetLastError(DWORD error) {
 
 DWORD GetLastError(void) {
     return g_last_error;
+}
+void GetSystemTimeAsFileTime(FILETIME *file_time) {
+    assert(file_time != NULL);
+    file_time->dwLowDateTime = 0x12345678u;
+    file_time->dwHighDateTime = 0x23456789u;
+}
+BOOL FileTimeToSystemTime(const FILETIME *file_time, SYSTEMTIME *system_time) {
+    assert(file_time != NULL && system_time != NULL);
+    if (g_event_time_conversion_fail) {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+    memset(system_time, 0, sizeof(*system_time));
+    system_time->wYear = 2026u;
+    system_time->wMonth = 12u;
+    system_time->wDay = 31u;
+    system_time->wHour = 22u;
+    system_time->wMinute = 10u;
+    system_time->wSecond = 5u;
+    return TRUE;
 }
 
 void *HeapAlloc(HANDLE heap, DWORD flags, size_t bytes) {
@@ -364,6 +388,7 @@ static void reset(void) {
     g_tcp_reported_bytes = 0u;
     g_tcp_call_count = 0u;
     g_last_error = ERROR_SUCCESS;
+    g_event_time_conversion_fail = 0;
 
     g_inspect_open_fail = 0;
     g_inspect_path_fail = 0;
@@ -460,6 +485,120 @@ static void test_process_snapshot(void) {
     assert(time_unavailable.creation_time_100ns == 0u);
     assert(time_unavailable.identity_error == ERROR_ACCESS_DENIED);
     assert(g_close_count == 2u); /* process and Toolhelp handles */
+}
+
+
+static void set_diff_record(ai_process_record *record, uint32_t pid, uint32_t parent_pid,
+    uint64_t creation_time, const char *name) {
+    memset(record, 0, sizeof(*record));
+    record->pid = pid;
+    record->parent_pid = parent_pid;
+    record->creation_time_100ns = creation_time;
+    record->identity_status = creation_time != 0u ? 1u : 0u;
+    size_t i = 0u;
+    while (name[i] != '\0' && i + 1u < AI_PROCESS_IMAGE_NAME_UNITS) {
+        record->image_name[i] = (uint16_t)(unsigned char)name[i];
+        ++i;
+    }
+}
+
+static int event_name_is(const ai_process_event *event, const char *name) {
+    size_t i = 0u;
+    while (name[i] != '\0') {
+        if (event->image_name[i] != (uint16_t)(unsigned char)name[i]) return 0;
+        ++i;
+    }
+    return event->image_name[i] == 0u;
+}
+
+static int event_time_is(const ai_process_event *event, const char *text) {
+    size_t i = 0u;
+    while (text[i] != '\0') {
+        if (event->detected_at_utc[i] != (uint16_t)(unsigned char)text[i]) return 0;
+        ++i;
+    }
+    return event->detected_at_utc[i] == 0u;
+}
+
+static void test_process_diff(void) {
+    reset();
+    ai_process_record previous[2];
+    ai_process_record current[3];
+    ai_process_event events[AI_PROCESS_EVENT_MAX];
+    uint32_t dropped = 99u;
+    set_diff_record(&previous[0], 10u, 1u, 100u, "app.exe");
+    set_diff_record(&previous[1], 20u, 1u, 200u, "stable.exe");
+    set_diff_record(&current[0], 20u, 1u, 200u, "stable.exe");
+    set_diff_record(&current[1], 10u, 1u, 300u, "app.exe");
+    set_diff_record(&current[2], 30u, 10u, 400u, "new.exe");
+
+    uint32_t count = ai_process_diff(previous, 2u, current, 3u, events, AI_PROCESS_EVENT_MAX, &dropped);
+    assert(count == 3u && dropped == 0u);
+    assert(events[0].type == AI_PROCESS_EVENT_EXITED && events[0].pid == 10u);
+    assert(events[0].creation_time_100ns == 100u && event_name_is(&events[0], "app.exe"));
+    assert(events[1].type == AI_PROCESS_EVENT_STARTED && events[1].pid == 10u);
+    assert(events[1].creation_time_100ns == 300u && event_name_is(&events[1], "app.exe"));
+    assert(events[2].type == AI_PROCESS_EVENT_STARTED && events[2].pid == 30u);
+    assert(event_name_is(&events[2], "new.exe"));
+    assert(event_time_is(&events[0], "2026-12-31 22:10:05 UTC"));
+    assert(event_time_is(&events[1], "2026-12-31 22:10:05 UTC"));
+
+    reset();
+    assert(ai_process_diff(NULL, 0u, current, 3u, events, AI_PROCESS_EVENT_MAX, &dropped) == 3u);
+    assert(events[0].type == AI_PROCESS_EVENT_STARTED && events[2].pid == 30u);
+    assert(ai_process_diff(previous, 2u, NULL, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == 2u);
+    assert(events[0].type == AI_PROCESS_EVENT_EXITED && events[1].type == AI_PROCESS_EVENT_EXITED);
+
+    reset();
+    ai_process_record same_pid_previous;
+    ai_process_record same_pid_current;
+    set_diff_record(&same_pid_previous, 42u, 1u, 0u, "same.exe");
+    set_diff_record(&same_pid_current, 42u, 1u, 0u, "same.exe");
+    assert(ai_process_diff(&same_pid_previous, 1u, &same_pid_current, 1u,
+        events, AI_PROCESS_EVENT_MAX, &dropped) == 0u);
+    set_diff_record(&same_pid_current, 42u, 1u, 0u, "renamed.exe");
+    count = ai_process_diff(&same_pid_previous, 1u, &same_pid_current, 1u,
+        events, AI_PROCESS_EVENT_MAX, &dropped);
+    assert(count == 2u);
+    assert(events[0].type == AI_PROCESS_EVENT_EXITED);
+    assert(events[1].type == AI_PROCESS_EVENT_STARTED);
+
+    reset();
+    ai_process_record pid_zero;
+    set_diff_record(&pid_zero, 0u, 4u, 1u, "System Idle Process");
+    assert(ai_process_diff(NULL, 0u, &pid_zero, 1u, events, AI_PROCESS_EVENT_MAX, &dropped) == 1u);
+    assert(events[0].pid == 0u && events[0].type == AI_PROCESS_EVENT_STARTED);
+
+    reset();
+    set_diff_record(&same_pid_previous, 7u, 1u, 0u, "same.exe");
+    set_diff_record(&same_pid_current, 7u, 1u, 10u, "same.exe");
+    assert(ai_process_diff(&same_pid_previous, 1u, &same_pid_current, 1u,
+        events, AI_PROCESS_EVENT_MAX, &dropped) == 0u);
+    set_diff_record(&same_pid_previous, 7u, 1u, 10u, "same.exe");
+    set_diff_record(&same_pid_current, 7u, 1u, 20u, "same.exe");
+    assert(ai_process_diff(&same_pid_previous, 1u, &same_pid_current, 1u,
+        events, AI_PROCESS_EVENT_MAX, &dropped) == 2u);
+
+    reset();
+    count = ai_process_diff(previous, 2u, current, 3u, events, 1u, &dropped);
+    assert(count == 1u && dropped == 2u);
+    assert(events[0].type == AI_PROCESS_EVENT_EXITED);
+
+    reset();
+    g_event_time_conversion_fail = 1;
+    count = ai_process_diff(NULL, 0u, current, 1u, events, AI_PROCESS_EVENT_MAX, &dropped);
+    assert(count == 1u && events[0].detected_at_utc[0] == 0u);
+
+    reset();
+    ai_process_record duplicate[2];
+    set_diff_record(&duplicate[0], 3u, 1u, 1u, "one.exe");
+    set_diff_record(&duplicate[1], 3u, 1u, 2u, "two.exe");
+    assert(ai_process_diff(NULL, 0u, duplicate, 2u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(duplicate, 2u, NULL, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 1u, NULL, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 0u, NULL, 0u, NULL, 1u, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 0u, NULL, 0u, events, AI_PROCESS_EVENT_MAX + 1u, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 0u, NULL, 0u, events, 0u, NULL) == UINT32_MAX);
 }
 
 static void test_process_inspect(void) {
@@ -719,6 +858,7 @@ static void test_established_tcp_count(void) {
 
 int main(void) {
     test_process_snapshot();
+    test_process_diff();
     test_process_inspect();
     test_process_tcp_counts();
     test_established_tcp_count();

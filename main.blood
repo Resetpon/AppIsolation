@@ -25,6 +25,29 @@ struct ProcessInventory {
     network_error: u32 = 0u32,
 }
 
+@derive(Copy)
+@repr(C)
+struct ProcessEvent {
+    kind: u32,
+    pid: u32,
+    parent_pid: u32,
+    identity_status: u32,
+    creation_time_100ns: u64,
+    image_name: [u16; 260],
+    detected_at_utc: [u16; 25],
+}
+
+struct ProcessEventBatch {
+    rows: Vec<ProcessEvent> = [],
+    stored: u64 = 0u64,
+    dropped: u32 = 0u32,
+    failed: bool = false,
+}
+struct ProcessEventHistory {
+    rows: Vec<ProcessEvent> = [],
+    pruned: u64 = 0u64,
+}
+
 struct ProcessDetails {
     selected_pid: u32 = 0u32,
     status: u32 = 0u32,
@@ -50,11 +73,14 @@ struct ProcessDetails {
 
 const PROCESS_ROW_CAPACITY: u64 = 512u64
 const PROCESS_PATH_CAPACITY: u64 = 2048u64
+const PROCESS_EVENT_CAPACITY: u64 = 1024u64
+const PROCESS_EVENT_HISTORY_CAPACITY: u64 = 512u64
 const QUERY_FAILED: u32 = 4294967295u32
 
 extern service WinProbe {
     fn process_count() -> u32 = "ai_process_count"
     fn process_snapshot(mut rows: [ProcessRecord]) -> u32 = "ai_process_snapshot"
+    fn process_diff(previous: [ProcessRecord], previous_count: u64, current: [ProcessRecord], current_count: u64, mut events: [ProcessEvent], mut events_dropped: u32) -> u32 = "ai_process_diff"
     fn process_tcp_counts(mut rows: [ProcessRecord], process_count: u64, mut established_total: u32, mut win32_error: u32) -> u32 = "ai_process_tcp_counts"
     fn process_inspect(pid: u32, expected_name: [u16], expected_creation_time_100ns: u64, mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
     fn file_inspect(path: [u16], mut sha256_hex: [u16], mut file_size: u64, mut signature_status: u32, mut signature_error: u32, mut win32_error: u32, mut crypto_error: u32, mut signer_subject: [u16], mut signer_issuer: [u16], mut certificate_sha256_hex: [u16], mut signing_time_utc: [u16], mut signer_metadata_status: u32, mut signer_metadata_error: u32) -> u32 = "ai_file_inspect"
@@ -68,6 +94,13 @@ enum Msg { Navigate(Page), RefreshProcesses, InspectProcess(u32) }
 struct State {
     inventory: ProcessInventory = ProcessInventory {},
     details: ProcessDetails = ProcessDetails {},
+    events: Vec<ProcessEvent> = [],
+    event_total: u64 = 0u64,
+    event_history_pruned: u64 = 0u64,
+    compared_snapshots: u64 = 0u64,
+    has_snapshot: bool = false,
+    refresh_failed: bool = false,
+    event_capture_failed: bool = false,
     active_page: Page = Page.Overview,
 }
 
@@ -92,6 +125,85 @@ fn collect_processes() -> ProcessInventory needs { WinProbe } {
         network_available: network_status == 0u32,
         network_error,
     }
+}
+
+
+fn blank_process_event() -> ProcessEvent {
+    ProcessEvent {
+        kind: 0u32,
+        pid: 0u32,
+        parent_pid: 0u32,
+        identity_status: 0u32,
+        creation_time_100ns: 0u64,
+        image_name: [0u16; 260],
+        detected_at_utc: [0u16; 25],
+    }
+}
+
+fn collect_process_event_batch(
+    previous: [ProcessRecord],
+    previous_count: u64,
+    current: [ProcessRecord],
+    current_count: u64,
+) -> ProcessEventBatch needs { WinProbe } {
+    let events: Vec<ProcessEvent> = Vec.with_capacity(PROCESS_EVENT_CAPACITY)
+    for _i in 0u64..PROCESS_EVENT_CAPACITY {
+        events.push(blank_process_event())
+    }
+    let dropped: u32 = 0u32
+    let count = WinProbe.process_diff(
+        previous[0..previous_count],
+        previous_count,
+        current[0..current_count],
+        current_count,
+        mut events,
+        mut dropped,
+    )
+    if count == QUERY_FAILED {
+        return ProcessEventBatch { failed: true }
+    }
+    ProcessEventBatch {
+        rows: move events,
+        stored: count.to_u64(),
+        dropped,
+        failed: false,
+    }
+}
+
+fn append_process_event_history(
+    history: [ProcessEvent],
+    incoming: [ProcessEvent],
+    incoming_count: u64,
+) -> ProcessEventHistory {
+    let history_count = history.len()
+    let total_count = history_count + incoming_count
+    let retained_count = std.num.min(total_count, PROCESS_EVENT_HISTORY_CAPACITY)
+    let skip_count = total_count - retained_count
+    let rows: Vec<ProcessEvent> = Vec.with_capacity(PROCESS_EVENT_HISTORY_CAPACITY)
+    for index in 0u64..retained_count {
+        let source_index = skip_count + index
+        if source_index < history_count {
+            rows.push(history[source_index])
+        } else {
+            rows.push(incoming[source_index - history_count])
+        }
+    }
+    ProcessEventHistory {
+        rows: move rows,
+        pruned: skip_count,
+    }
+}
+
+fn process_event_name(event: ProcessEvent) -> str {
+    let length: u64 = 0u64
+    while length < 260u64 && event.image_name[length] != 0u16 { length += 1u64 }
+    std.utf16.utf16_to_utf8_lossy(event.image_name[0..length])
+}
+
+fn process_event_time(event: ProcessEvent) -> str {
+    let length: u64 = 0u64
+    while length < 25u64 && event.detected_at_utc[length] != 0u16 { length += 1u64 }
+    std.utf16.utf16_to_utf8_lossy(event.detected_at_utc[0..length])
 }
 
 fn process_name(row: ProcessRecord) -> str {
@@ -227,7 +339,7 @@ fn draw_overview(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.2.5-dev · on-demand process identity", ui.StyleId.none())
+        v.text("build-state", "0.2.6-dev · snapshot-derived process activity", ui.StyleId.none())
         v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
@@ -239,7 +351,8 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
             v.button("refresh", "Refresh snapshot", .RefreshProcesses)
         }
         if s.inventory.failed { v.text("error", "Windows could not enumerate the process snapshot.", ui.StyleId.none()) }
-        else {
+        if s.refresh_failed { v.text("refresh-error", "Refresh failed; showing the previous successful snapshot.", ui.StyleId.none()) }
+        if !s.inventory.failed {
             v.text("count", "${s.inventory.stored} shown · ${s.inventory.total} total · read-only", ui.StyleId.none())
             if s.inventory.truncated { v.text("truncated", "Display limit reached: only the first 512 entries are retained.", ui.StyleId.none()) }
             v.scroll("process-list", ui.Box { h: .Fill, gap: 5.0 }) { mut v =>
@@ -314,11 +427,41 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
         v.text("limits", "SHA-256 and Authenticode trust are checked on demand using the opened file handle. Signer certificate subject/issuer and certificate thumbprint are best-effort; metadata can be incomplete. This does not inspect process memory. Catalog signature discovery, lifecycle events and continuous monitoring are not implemented.", ui.StyleId.none())
     }
 }
-fn draw_activity(mut v: ui.View<Msg>) {
-    v.col("activity", ui.Box { gap: 12.0 }) { mut v =>
-        v.text("title", "Activity", ui.StyleId.none())
-        v.text("status", "EVENT COLLECTION IS NOT IMPLEMENTED YET", ui.StyleId.none())
-        v.text("description", "No file, registry, process-start, or network event history is collected. No traffic is intercepted.", ui.StyleId.none())
+fn draw_activity(s: State, mut v: ui.View<Msg>) {
+    v.col("activity", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        v.row("activity-toolbar", ui.Box { gap: 12.0 }) { mut v =>
+            v.text("title", "Process activity", ui.StyleId.none())
+            v.button("activity-refresh", "Refresh snapshot", .RefreshProcesses)
+        }
+        v.text("status", "SNAPSHOT DELTAS  ·  NOT REAL-TIME", ui.StyleId.none())
+        v.text("description", "Starts and exits are inferred by comparing successful manual process snapshots. Processes that start and exit between refreshes are not observed.", ui.StyleId.none())
+        v.text("activity-count", "${s.events.len()} retained · ${s.event_total} detected · ${s.event_history_pruned} older entries pruned", ui.StyleId.none())
+        if s.refresh_failed { v.text("refresh-error", "The last refresh failed; the previous successful snapshot was retained.", ui.StyleId.none()) }
+        if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
+        if s.events.len() == 0u64 {
+            if s.compared_snapshots == 0u64 {
+                v.text("empty", "Refresh once after startup to compare the first pair of successful snapshots.", ui.StyleId.none())
+            } else {
+                v.text("empty", "No process changes were detected between the compared snapshots.", ui.StyleId.none())
+            }
+        } else {
+            v.scroll("activity-list", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+                for i in 0u64..s.events.len() {
+                    let event = s.events[s.events.len() - 1u64 - i]
+                    let detected = process_event_time(event)
+                    v.row_ix(i, ui.Box { h: .Fixed(78.0), gap: 4.0 }) { mut v =>
+                        v.row("event-heading", ui.Box { gap: 10.0, h: .Fixed(24.0), align: .Center }) { mut v =>
+                            v.text("event-kind", if event.kind == 1u32 { "PROCESS STARTED" } else { "PROCESS EXITED" }, ui.StyleId.none())
+                            v.text("event-name", process_event_name(event), ui.StyleId.none())
+                        }
+                        v.text("event-pid", "PID ${event.pid} · PPID ${event.parent_pid}", ui.StyleId.none())
+                        v.text("event-time", if detected == "" { "Detection time unavailable" } else { "Detected at refresh: ${detected}" }, ui.StyleId.none())
+                        v.text("event-identity", if event.identity_status == 1u32 { "Process creation timestamp captured" } else { "Process creation timestamp unavailable" }, ui.StyleId.none())
+                    }
+                }
+            }
+        }
+        v.text("activity-scope", "Only process changes between successful snapshots are recorded. File, registry, UDP, IPv6 and per-connection events are not collected.", ui.StyleId.none())
     }
 }
 fn draw_rules(mut v: ui.View<Msg>) {
@@ -331,7 +474,7 @@ fn draw_rules(mut v: ui.View<Msg>) {
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.2.5-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("version", "Version 0.2.6-dev · one free edition for everyone", ui.StyleId.none())
         v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
         v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
@@ -342,7 +485,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.2.5-dev", ui.StyleId.none())
+            v.text("version", "0.2.6-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>
@@ -361,7 +504,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 match s.active_page {
                     Page.Overview => draw_overview(s, mut v)
                     Page.Applications => draw_applications(s, mut v)
-                    Page.Activity => draw_activity(mut v)
+                    Page.Activity => draw_activity(s, mut v)
                     Page.Rules => draw_rules(mut v)
                     Page.About => draw_about(mut v)
                 }
@@ -371,14 +514,44 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 }
 pub fn main() -> u8 needs { WinProbe } {
     let inventory = collect_processes()
+    let has_snapshot = !inventory.failed
     provide { ui.WindowHost } {
-        ui.run("AppIsolation", 980.0, 620.0, State { inventory: move inventory, active_page: Page.Overview }, draw,
+        ui.run("AppIsolation", 980.0, 620.0, State { inventory: move inventory, has_snapshot, active_page: Page.Overview }, draw,
             |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
                 match move msg {
                     .Navigate(page) => s.active_page = page
                     .RefreshProcesses => {
-                        s.inventory = collect_processes()
-                        s.details = ProcessDetails {}
+                        let next_inventory = collect_processes()
+                        if next_inventory.failed {
+                            s.refresh_failed = true
+                        } else {
+                            if s.has_snapshot && !s.inventory.failed {
+                                let batch = collect_process_event_batch(
+                                    s.inventory.rows.view_of(),
+                                    s.inventory.stored,
+                                    next_inventory.rows.view_of(),
+                                    next_inventory.stored,
+                                )
+                                if batch.failed {
+                                    s.event_capture_failed = true
+                                } else {
+                                    let history = append_process_event_history(
+                                        s.events.view_of(),
+                                        batch.rows.view_of(),
+                                        batch.stored,
+                                    )
+                                    s.events = move history.rows
+                                    s.event_history_pruned = s.event_history_pruned + history.pruned + batch.dropped.to_u64()
+                                    s.event_total = s.event_total + batch.stored
+                                    s.compared_snapshots = s.compared_snapshots + 1u64
+                                    s.event_capture_failed = false
+                                }
+                            }
+                            s.inventory = move next_inventory
+                            s.has_snapshot = true
+                            s.refresh_failed = false
+                            s.details = ProcessDetails {}
+                        }
                     }
                     .InspectProcess(pid) => {
                         s.details = inspect_selected_process(pid, s.inventory.rows.view_of(), s.inventory.stored)
