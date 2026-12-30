@@ -424,7 +424,7 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.text("limits", "SHA-256 and Authenticode trust are checked on demand using the opened file handle. Signer certificate subject/issuer and certificate thumbprint are best-effort; metadata can be incomplete. This does not inspect process memory. Catalog signature discovery, lifecycle events and continuous monitoring are not implemented.", ui.StyleId.none())
+        v.text("limits", "SHA-256 and Authenticode trust are checked on demand using the opened file handle. Signer certificate subject/issuer and certificate thumbprint are best-effort; metadata can be incomplete. This does not inspect process memory. Catalog signature discovery, real-time lifecycle monitoring and continuous monitoring are not implemented.", ui.StyleId.none())
     }
 }
 fn draw_activity(s: State, mut v: ui.View<Msg>) {
@@ -439,7 +439,9 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         if s.refresh_failed { v.text("refresh-error", "The last refresh failed; the previous successful snapshot was retained.", ui.StyleId.none()) }
         if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
         if s.events.len() == 0u64 {
-            if s.compared_snapshots == 0u64 {
+            if s.event_capture_failed {
+                v.text("empty", "No event records were added because the latest comparison failed.", ui.StyleId.none())
+            } else if s.compared_snapshots == 0u64 {
                 v.text("empty", "Refresh once after startup to compare the first pair of successful snapshots.", ui.StyleId.none())
             } else {
                 v.text("empty", "No process changes were detected between the compared snapshots.", ui.StyleId.none())

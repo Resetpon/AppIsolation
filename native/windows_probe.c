@@ -7,6 +7,7 @@
 #include <iphlpapi.h>
 #include <stdint.h>
 #include <limits.h>
+#include <string.h>
 #include "process_inventory.h"
 
 /*
