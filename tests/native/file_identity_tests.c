@@ -10,10 +10,10 @@
 const GUID WINTRUST_ACTION_GENERIC_VERIFY_V2 = {0};
 static const GUID g_action = {0};
 static unsigned char g_data[140000];
-static size_t g_size, g_offset, g_hashed;
-static unsigned g_reads, g_closes, g_allocs, g_frees, g_crypto_closes, g_hash_destroys;
+static size_t g_size, g_content_size, g_offset, g_hashed;
+static unsigned g_reads, g_closes, g_allocs, g_frees, g_crypto_closes, g_hash_destroys, g_seek_calls;
 static unsigned g_trust_verifies, g_trust_closes;
-static int g_open_fail, g_size_fail, g_read_fail, g_crypto_open_fail, g_crypto_property_fail, g_crypto_create_fail, g_crypto_data_fail, g_crypto_finish_fail;
+static int g_open_fail, g_size_fail, g_read_fail, g_seek_fail, g_crypto_open_fail, g_crypto_property_fail, g_crypto_create_fail, g_crypto_data_fail, g_crypto_finish_fail;
 static LONG g_trust_result;
 static DWORD g_error;
 
@@ -39,9 +39,15 @@ BOOL GetFileSizeEx(HANDLE h,LARGE_INTEGER *s) {
 BOOL ReadFile(HANDLE h,void *b,DWORD n,DWORD *got,void *ov) {
     assert(h==file_handle()&&b&&got&&!ov);++g_reads;
     if(g_read_fail&&g_offset>=5u){SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
-    size_t take=g_size-g_offset;if(take>n)take=n;if(g_read_fail&&take>5u-g_offset)take=5u-g_offset;
+    size_t take=g_content_size-g_offset;if(take>n)take=n;if(g_read_fail&&take>5u-g_offset)take=5u-g_offset;
     if(take>0u)memcpy(b,g_data+g_offset,take);
     g_offset+=take;*got=(DWORD)take;return TRUE;
+}
+BOOL SetFilePointerEx(HANDLE h,LARGE_INTEGER distance,LARGE_INTEGER *position,DWORD method) {
+    assert(h==file_handle()&&distance.QuadPart==0&&method==FILE_BEGIN);
+    ++g_seek_calls;
+    if(g_seek_fail){SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
+    g_offset=0u;if(position)position->QuadPart=0;return TRUE;
 }
 BOOL CloseHandle(HANDLE h) { assert(h==file_handle());++g_closes;return TRUE; }
 NTSTATUS BCryptOpenAlgorithmProvider(BCRYPT_ALG_HANDLE *a,LPCWSTR id,LPCWSTR impl,ULONG f) {
@@ -75,8 +81,8 @@ LONG WinVerifyTrust(HWND w,GUID *action,void *opaque) {
     assert(d->dwStateAction==WTD_STATEACTION_CLOSE);++g_trust_closes;return 0;
 }
 static void reset(void) {
-    memset(g_data,0x5a,sizeof(g_data));g_size=100u;g_offset=g_hashed=0u;g_reads=g_closes=g_allocs=g_frees=g_crypto_closes=g_hash_destroys=0u;
-    g_trust_verifies=g_trust_closes=0u;g_open_fail=g_size_fail=g_read_fail=g_crypto_open_fail=g_crypto_property_fail=g_crypto_create_fail=g_crypto_data_fail=g_crypto_finish_fail=0;
+    memset(g_data,0x5a,sizeof(g_data));g_size=100u;g_content_size=100u;g_offset=g_hashed=0u;g_reads=g_closes=g_allocs=g_frees=g_crypto_closes=g_hash_destroys=g_seek_calls=0u;
+    g_trust_verifies=g_trust_closes=0u;g_open_fail=g_size_fail=g_read_fail=g_seek_fail=g_crypto_open_fail=g_crypto_property_fail=g_crypto_create_fail=g_crypto_data_fail=g_crypto_finish_fail=0;
     g_trust_result=0;g_error=0u;
 }
 static const uint16_t g_path[]={'C',':','\\','a','p','p','\\','x','.','e','x','e'};
@@ -88,7 +94,7 @@ static void test_success_and_signature_states(void) {
     assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_OK);
     assert(size==100u&&g_hashed==100u&&sig==AI_SIGNATURE_TRUSTED&&se==0u&&we==0u&&ce==0u);
     assert(hex[0]=='0'&&hex[1]=='0'&&hex[2]=='0'&&hex[3]=='1'&&hex[62]=='1'&&hex[63]=='f'&&hex[64]==0u);
-    assert(g_trust_verifies==1u&&g_trust_closes==1u&&g_hash_destroys==1u&&g_crypto_closes==1u&&g_allocs==1u&&g_frees==1u&&g_closes==1u);
+    assert(g_trust_verifies==1u&&g_trust_closes==1u&&g_hash_destroys==1u&&g_crypto_closes==1u&&g_allocs==1u&&g_frees==1u&&g_closes==1u&&g_seek_calls==1u);
     reset();g_trust_result=TRUST_E_NOSIGNATURE;
     assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_OK&&sig==AI_SIGNATURE_UNSIGNED&&se==(uint32_t)TRUST_E_NOSIGNATURE);
     reset();g_trust_result=(LONG)0x800B0109u;
@@ -103,12 +109,15 @@ static void test_failures_and_cleanup(void) {
     reset();g_crypto_create_fail=1;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_CRYPTO_INIT_FAILED&&g_allocs==1u&&g_frees==1u&&g_closes==1u);
     reset();g_crypto_data_fail=1;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_CRYPTO_FAILED&&g_hash_destroys==1u&&g_trust_verifies==0u&&g_closes==1u);
     reset();g_crypto_finish_fail=1;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_CRYPTO_FAILED&&g_hash_destroys==1u&&g_trust_verifies==0u&&g_closes==1u);
-    reset();g_read_fail=1;g_size=10000u;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_READ_FAILED&&we==ERROR_ACCESS_DENIED&&g_trust_verifies==0u&&g_closes==1u);
+    reset();g_read_fail=1;g_size=10000u;g_content_size=10000u;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_READ_FAILED&&we==ERROR_ACCESS_DENIED&&g_trust_verifies==0u&&g_closes==1u);
+    reset();g_size=100u;g_content_size=99u;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_FILE_CHANGED&&we==ERROR_FILE_INVALID&&g_trust_verifies==0u&&hex[0]==0u);
+    reset();g_size=100u;g_content_size=101u;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_FILE_CHANGED&&we==ERROR_FILE_INVALID&&g_trust_verifies==0u);
+    reset();g_seek_fail=1;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_OK&&sig==AI_SIGNATURE_NOT_TRUSTED&&se==(uint32_t)HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED)&&g_trust_verifies==0u&&g_seek_calls==1u);
 }
 static void test_large_empty_and_invalid(void) {
-    reset();g_size=70000u;uint16_t hex[65];uint64_t size;uint32_t sig,se,we,ce;
+    reset();g_size=70000u;g_content_size=70000u;uint16_t hex[65];uint64_t size;uint32_t sig,se,we,ce;
     assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_OK&&size==70000u&&g_hashed==70000u&&g_reads==3u);
-    reset();g_size=0u;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_OK&&size==0u&&g_hashed==0u&&sig==AI_SIGNATURE_TRUSTED);
+    reset();g_size=0u;g_content_size=0u;assert(inspect(hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_OK&&size==0u&&g_hashed==0u&&sig==AI_SIGNATURE_TRUSTED);
     reset();assert(ai_file_inspect(g_path,sizeof(g_path)/sizeof(g_path[0]),hex,64,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_INVALID_ARGUMENT);
     const uint16_t bad[]={'C',':',0,'x'};assert(ai_file_inspect(bad,4,hex,65,&size,&sig,&se,&we,&ce)==AI_FILE_INSPECT_INVALID_ARGUMENT);
 }

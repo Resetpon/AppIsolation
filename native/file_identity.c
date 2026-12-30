@@ -93,6 +93,7 @@ uint32_t ai_file_inspect(
     ULONG object_length = 0u;
     ULONG hash_length = 0u;
     ULONG property_bytes = 0u;
+    uint64_t total_read = 0u;
     NTSTATUS crypto_status = BCryptOpenAlgorithmProvider(&algorithm, sha256_algorithm, NULL, 0u);
     if (crypto_status < 0) {
         *crypto_error = (uint32_t)crypto_status;
@@ -138,12 +139,24 @@ uint32_t ai_file_inspect(
             goto cleanup_crypto;
         }
         if (bytes_read == 0u) break;
+        if (total_read > UINT64_MAX - (uint64_t)bytes_read) {
+            *win32_error = ERROR_ARITHMETIC_OVERFLOW;
+            result = AI_FILE_INSPECT_READ_FAILED;
+            goto cleanup_crypto;
+        }
+        total_read += (uint64_t)bytes_read;
         crypto_status = BCryptHashData(hash, read_buffer, bytes_read, 0u);
         if (crypto_status < 0) {
             *crypto_error = (uint32_t)crypto_status;
             result = AI_FILE_INSPECT_CRYPTO_FAILED;
             goto cleanup_crypto;
         }
+    }
+
+    if (total_read != *file_size) {
+        *win32_error = ERROR_FILE_INVALID;
+        result = AI_FILE_INSPECT_FILE_CHANGED;
+        goto cleanup_crypto;
     }
 
     crypto_status = BCryptFinishHash(hash, digest, AI_SHA256_BYTES, 0u);
@@ -157,6 +170,17 @@ uint32_t ai_file_inspect(
 
     /* Verify the same file handle used for hashing to avoid validating a
      * different pathname target after a file replacement. */
+    /* BCryptHashData leaves the file pointer at EOF. Rewind explicitly so
+     * WinTrust receives the same handle positioned at the start of the file. */
+    LARGE_INTEGER file_start;
+    file_start.QuadPart = 0;
+    if (!SetFilePointerEx(file, file_start, NULL, FILE_BEGIN)) {
+        const DWORD seek_error = GetLastError();
+        *signature_status = AI_SIGNATURE_NOT_TRUSTED;
+        *signature_error = (uint32_t)HRESULT_FROM_WIN32(seek_error);
+        goto cleanup_crypto;
+    }
+
     WINTRUST_FILE_INFO file_info;
     ZeroMemory(&file_info, sizeof(file_info));
     file_info.cbStruct = sizeof(file_info);

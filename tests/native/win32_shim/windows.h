@@ -18,6 +18,8 @@ typedef struct _FILETIME { DWORD dwLowDateTime; DWORD dwHighDateTime; } FILETIME
 #define MAX_PATH 260u
 #define HEAP_ZERO_MEMORY 0x00000008u
 #define ERROR_INVALID_DATA 13u
+#define ERROR_FILE_INVALID 1006u
+#define ERROR_ARITHMETIC_OVERFLOW 534u
 #define ERROR_INVALID_PARAMETER 87u
 #define ERROR_INSUFFICIENT_BUFFER 122u
 #define ERROR_ACCESS_DENIED 5u
@@ -47,8 +49,11 @@ typedef struct _LARGE_INTEGER { int64_t QuadPart; } LARGE_INTEGER;
 #define FILE_SHARE_DELETE 0x00000004u
 #define OPEN_EXISTING 3u
 #define FILE_FLAG_SEQUENTIAL_SCAN 0x08000000u
+#define FILE_BEGIN 0u
+#define HRESULT_FROM_WIN32(x) ((int32_t)(0x80070000u | ((uint32_t)(x) & 0xFFFFu)))
 HANDLE CreateFileW(LPCWSTR path, DWORD access, DWORD share, void *security, DWORD creation, DWORD flags, HANDLE template_file);
 BOOL GetFileSizeEx(HANDLE file, LARGE_INTEGER *size);
+BOOL SetFilePointerEx(HANDLE file, LARGE_INTEGER distance, LARGE_INTEGER *new_position, DWORD move_method);
 BOOL ReadFile(HANDLE file, void *buffer, DWORD bytes_to_read, DWORD *bytes_read, void *overlapped);
 BOOL CloseHandle(HANDLE handle);
 #endif

@@ -8,7 +8,7 @@ Run: ./scripts/test-native.sh
 
 The process-probe suite covers successful enumeration, count-only snapshots, capacity truncation, process-field and UTF-16 copying, snapshot-time identity capture, access denial, process-instance mismatch, basename mismatch, API failures and handle cleanup.
 
-The file-identity suite uses API shims to cover bounded 64 KiB reads, empty and multi-chunk files, SHA-256 hex formatting, signed/unsigned/untrusted result mapping, invalid arguments, file-open and size failures, CNG initialization/hash failures, read failures, WinTrust state closure and heap/file-handle cleanup. The shim supplies a deterministic digest; it tests integration plumbing and encoding, not the real BCrypt SHA-256 implementation or the Windows certificate trust store.
+The file-identity suite uses API shims to cover bounded 64 KiB reads, empty and multi-chunk files, SHA-256 hex formatting, signed/unsigned/untrusted result mapping, invalid arguments, file-open and size failures, CNG initialization/hash failures, read failures, short/growing file detection, explicit file-pointer rewind, signature verification blocked on seek failure, WinTrust state closure and heap/file-handle cleanup. The shim supplies a deterministic digest; it tests integration plumbing and encoding, not the real BCrypt SHA-256 implementation or the Windows certificate trust store.
 
 The shim does not validate the Windows SDK ABI, Windows linker behavior or live Windows runtime behavior.
 

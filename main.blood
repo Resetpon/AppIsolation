@@ -134,6 +134,7 @@ fn file_inspect_status_text(status: u32) -> str {
         4u32 => "Windows could not initialize SHA-256.",
         5u32 => "Windows cryptographic provider failed while hashing.",
         6u32 => "Windows failed while reading executable data.",
+        7u32 => "File size changed while hashing; inspection was stopped.",
         _ => "Unknown file-inspection status.",
     }
 }
