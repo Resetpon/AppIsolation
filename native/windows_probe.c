@@ -6,6 +6,7 @@
 #include <tlhelp32.h>
 #include <iphlpapi.h>
 #include <stdint.h>
+#include "process_inventory.h"
 
 /*
  * Read-only telemetry bridge for the Blood application.
@@ -13,7 +14,32 @@
  * changed, and no network traffic is intercepted.
  */
 
-uint32_t ai_process_count(void) {
+_Static_assert(sizeof(ai_process_record) == 176u, "ai_process_record ABI layout changed");
+_Static_assert(sizeof(WCHAR) == sizeof(uint16_t), "Windows WCHAR must be 16 bits");
+
+static void ai_copy_process_entry(ai_process_record *out, const PROCESSENTRY32W *entry) {
+    ZeroMemory(out, sizeof(*out));
+    out->pid = entry->th32ProcessID;
+    out->parent_pid = entry->th32ParentProcessID;
+    out->thread_count = entry->cntThreads;
+    out->base_priority = (int32_t)entry->pcPriClassBase;
+
+    /* Keep a NUL-terminated UTF-16 basename. Never copy beyond the ABI field. */
+    for (size_t i = 0u; i + 1u < AI_PROCESS_IMAGE_NAME_UNITS; ++i) {
+        const WCHAR ch = entry->szExeFile[i];
+        out->image_name[i] = (uint16_t)ch;
+        if (ch == 0) {
+            return;
+        }
+    }
+    out->image_name[AI_PROCESS_IMAGE_NAME_UNITS - 1u] = 0u;
+}
+
+uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity) {
+    if (records == NULL && capacity != 0u) {
+        return UINT32_MAX;
+    }
+
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) {
         return UINT32_MAX;
@@ -23,23 +49,34 @@ uint32_t ai_process_count(void) {
     ZeroMemory(&entry, sizeof(entry));
     entry.dwSize = sizeof(entry);
 
-    uint32_t count = 0;
-    if (!Process32FirstW(snapshot, &entry)) {
+    uint32_t count = 0u;
+    BOOL has_entry = Process32FirstW(snapshot, &entry);
+    if (!has_entry) {
+        const DWORD first_error = GetLastError();
         CloseHandle(snapshot);
-        return UINT32_MAX;
+        return first_error == ERROR_NO_MORE_FILES ? 0u : UINT32_MAX;
     }
 
     do {
-        if (count < UINT32_MAX - 1u) {
-            ++count;
+        if (count >= UINT32_MAX - 1u) {
+            CloseHandle(snapshot);
+            return UINT32_MAX;
         }
+        if (records != NULL && (size_t)count < capacity) {
+            ai_copy_process_entry(&records[count], &entry);
+        }
+        ++count;
+        /* Toolhelp's FALSE return is considered normal only for NO_MORE_FILES. */
         SetLastError(ERROR_SUCCESS);
     } while (Process32NextW(snapshot, &entry));
 
-    /* FALSE is the normal end only when Toolhelp reports ERROR_NO_MORE_FILES. */
     const DWORD enumeration_error = GetLastError();
     CloseHandle(snapshot);
     return enumeration_error == ERROR_NO_MORE_FILES ? count : UINT32_MAX;
+}
+
+uint32_t ai_process_count(void) {
+    return ai_process_snapshot(NULL, 0u);
 }
 
 uint32_t ai_established_tcp_count(void) {
