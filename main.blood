@@ -95,7 +95,7 @@ fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> Pro
 
 fn inspect_status_text(status: u32) -> str {
     match status {
-        0u32 => "Path and process instance verified against the snapshot name.",
+        0u32 => "Full path returned; executable basename matches the snapshot.",
         1u32 => "Invalid inspection request.",
         2u32 => "Windows denied access or the process has already exited.",
         3u32 => "Windows could not return the executable path.",
@@ -158,7 +158,7 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                 if s.details.status == 0u32 {
                     v.text("image-path", s.details.image_path, ui.StyleId.none())
                     v.text("instance-id", "Creation FILETIME: ${s.details.creation_time_100ns}", ui.StyleId.none())
-                    v.text("instance-note", "Creation time is returned for this open process handle and can distinguish later PID reuse.", ui.StyleId.none())
+                    v.text("instance-note", "Creation time identifies the process opened now. The earlier snapshot stores only a basename, so identical-name PID reuse before inspection cannot be ruled out.", ui.StyleId.none())
                 } else {
                     v.text("win32-error", "Windows error: ${s.details.win32_error}", ui.StyleId.none())
                 }
