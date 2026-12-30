@@ -7,6 +7,7 @@ OUT="${TMPDIR:-/tmp}/appisolation-windows-probe-tests"
 "$CC_BIN" \
   -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
   -I"$ROOT/tests/native/win32_shim" \
+  -I"$ROOT/native" \
   "$ROOT/native/windows_probe.c" \
   "$ROOT/tests/native/windows_probe_tests.c" \
   -o "$OUT"
