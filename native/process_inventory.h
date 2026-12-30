@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define AI_PROCESS_IMAGE_NAME_UNITS 80u
+#define AI_PROCESS_IMAGE_NAME_UNITS 260u
 #define AI_PROCESS_PATH_UNITS 2048u
 
 /* Flat, fixed-width process entry shared with Blood through the C ABI. */
