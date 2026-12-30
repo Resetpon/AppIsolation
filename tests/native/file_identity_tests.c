@@ -22,7 +22,7 @@ static CRYPT_PROVIDER_CERT g_provider_cert;
 static CRYPT_PROVIDER_SGNR g_timestamp_signer;
 static CRYPT_PROVIDER_SGNR g_main_signer;
 static CRYPT_PROVIDER_DATA g_provider_data;
-static int g_library_fail, g_helper_missing, g_name_fail, g_property_fail;
+static int g_library_fail, g_helper_missing, g_name_fail, g_property_fail, g_system_time_fail;
 static unsigned g_library_loads, g_library_frees, g_provider_queries;
 
 static HANDLE file_handle(void) { return (HANDLE)(uintptr_t)0x7777u; }
@@ -128,6 +128,10 @@ BOOL CertGetCertificateContextProperty(
 BOOL FileTimeToSystemTime(const FILETIME *file_time, SYSTEMTIME *system_time) {
     assert(file_time && system_time);
     assert(file_time->dwLowDateTime == 0x12345678u && file_time->dwHighDateTime == 0x23456789u);
+    if (g_system_time_fail) {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
     memset(system_time, 0, sizeof(*system_time));
     system_time->wYear = 2026u;
     system_time->wMonth = 12u;
@@ -174,7 +178,7 @@ static void reset(void) {
     memset(g_data,0x5a,sizeof(g_data));g_size=100u;g_content_size=100u;g_offset=g_hashed=0u;g_reads=g_closes=g_allocs=g_frees=g_crypto_closes=g_hash_destroys=g_seek_calls=0u;
     g_trust_verifies=g_trust_closes=0u;g_open_fail=g_size_fail=g_read_fail=g_seek_fail=g_crypto_open_fail=g_crypto_property_fail=g_crypto_create_fail=g_crypto_data_fail=g_crypto_finish_fail=0;
     g_trust_result=0;g_error=0u;
-    g_library_fail=g_helper_missing=g_name_fail=g_property_fail=0;
+    g_library_fail=g_helper_missing=g_name_fail=g_property_fail=g_system_time_fail=0;
     g_library_loads=g_library_frees=g_provider_queries=0u;
     memset(&g_cert,0,sizeof(g_cert));
     memset(&g_provider_cert,0,sizeof(g_provider_cert));
@@ -261,6 +265,10 @@ static void test_signer_metadata(void) {
     reset();g_property_fail=1;
     assert(inspect_full(hash,65,&size,&sig,&sigerr,&winerr,&cryptoerr,subject,issuer,cert_sha,timestamp,&metadata,&metadata_error)==AI_FILE_INSPECT_OK);
     assert(sig==AI_SIGNATURE_TRUSTED&&metadata==AI_SIGNER_METADATA_PARTIAL&&cert_sha[0]==0u&&metadata_error==ERROR_INVALID_DATA);
+
+    reset();g_system_time_fail=1;
+    assert(inspect_full(hash,65,&size,&sig,&sigerr,&winerr,&cryptoerr,subject,issuer,cert_sha,timestamp,&metadata,&metadata_error)==AI_FILE_INSPECT_OK);
+    assert(sig==AI_SIGNATURE_TRUSTED&&metadata==AI_SIGNER_METADATA_PARTIAL&&timestamp[0]==0u&&metadata_error==ERROR_INVALID_DATA);
 
     reset();g_helper_missing=1;
     assert(inspect_full(hash,65,&size,&sig,&sigerr,&winerr,&cryptoerr,subject,issuer,cert_sha,timestamp,&metadata,&metadata_error)==AI_FILE_INSPECT_OK);

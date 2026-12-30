@@ -287,7 +287,9 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                         if s.details.certificate_sha256_hex != "" {
                             v.text("certificate-thumbprint", "Certificate SHA-256: ${s.details.certificate_sha256_hex}", ui.StyleId.none())
                         }
-                        v.text("signature-timestamp", if s.details.signing_time_utc == "" { "Timestamp: no timestamp signer reported" } else { "Timestamp (UTC): ${s.details.signing_time_utc}" }, ui.StyleId.none())
+                        v.text("signature-timestamp", if s.details.signing_time_utc == "" {
+                            if s.details.signer_metadata_status == 2u32 { "Timestamp: unavailable or could not be decoded" } else { "Timestamp: no timestamp signer reported" }
+                        } else { "Timestamp (UTC): ${s.details.signing_time_utc}" }, ui.StyleId.none())
                         if s.details.signer_metadata_status != 1u32 {
                             v.text("signer-metadata", "Signer certificate details are incomplete or unavailable.", ui.StyleId.none())
                             v.text("signer-metadata-error", "Metadata status ${s.details.signer_metadata_status}; error ${s.details.signer_metadata_error}", ui.StyleId.none())

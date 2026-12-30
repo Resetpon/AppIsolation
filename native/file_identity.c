@@ -47,11 +47,11 @@ static void ai_write_two_digits(uint16_t *out, size_t offset, WORD value) {
     out[offset + 1u] = (uint16_t)('0' + (value % 10u));
 }
 
-static void ai_write_signing_time(const FILETIME *file_time, uint16_t *out) {
+static BOOL ai_write_signing_time(const FILETIME *file_time, uint16_t *out) {
     SYSTEMTIME time_value;
     ZeroMemory(&time_value, sizeof(time_value));
     if (!FileTimeToSystemTime(file_time, &time_value)) {
-        return;
+        return FALSE;
     }
     const WORD year = time_value.wYear;
     out[0] = (uint16_t)('0' + ((year / 1000u) % 10u));
@@ -73,6 +73,7 @@ static void ai_write_signing_time(const FILETIME *file_time, uint16_t *out) {
     out[21] = 'T';
     out[22] = 'C';
     out[23] = 0u;
+    return TRUE;
 }
 
 static void ai_write_certificate_sha256(
@@ -191,17 +192,21 @@ static void ai_extract_signer_metadata(
 
     /* A timestamp is reported only when WinTrust exposes a timestamp signer.
      * Never substitute the current verification time for a signing timestamp. */
+    BOOL timestamp_conversion_failed = FALSE;
     if (signer->pasCounterSigners != NULL) {
         const DWORD limit = signer->csCounterSigners < 16u ? signer->csCounterSigners : 16u;
         for (DWORD i = 0u; i < limit; ++i) {
             if (signer->pasCounterSigners[i].dwSignerType == SGNR_TYPE_TIMESTAMP) {
-                ai_write_signing_time(&signer->pasCounterSigners[i].sftVerifyAsOf, signing_time_utc);
+                if (!ai_write_signing_time(&signer->pasCounterSigners[i].sftVerifyAsOf, signing_time_utc)) {
+                    timestamp_conversion_failed = TRUE;
+                    if (*metadata_error == ERROR_SUCCESS) *metadata_error = ai_metadata_error_or_invalid_data();
+                }
                 break;
             }
         }
     }
 
-    *metadata_status = subject_ok && issuer_ok && thumbprint_ok
+    *metadata_status = subject_ok && issuer_ok && thumbprint_ok && !timestamp_conversion_failed
         ? AI_SIGNER_METADATA_AVAILABLE : AI_SIGNER_METADATA_PARTIAL;
     (void)FreeLibrary(wintrust_module);
 }
