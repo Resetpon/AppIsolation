@@ -15,7 +15,7 @@ jobs:
     name: Native Win32 bridge tests (portable shim)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run C tests with strict warnings
         run: ./scripts/test-native.sh
 
@@ -23,7 +23,7 @@ jobs:
     name: Blood check, tests, lint and Windows build
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - name: Install Blood
