@@ -18,22 +18,34 @@ struct ProcessInventory {
     truncated: bool = false,
 }
 
+struct ProcessDetails {
+    selected_pid: u32 = 0u32,
+    status: u32 = 0u32,
+    win32_error: u32 = 0u32,
+    creation_time_100ns: u64 = 0u64,
+    image_path: str = "",
+    has_selection: bool = false,
+}
+
 const PROCESS_ROW_CAPACITY: u64 = 512u64
+const PROCESS_PATH_CAPACITY: u64 = 2048u64
 const QUERY_FAILED: u32 = 4294967295u32
 
 extern service WinProbe {
     fn process_count() -> u32 = "ai_process_count"
     fn process_snapshot(mut rows: [ProcessRecord]) -> u32 = "ai_process_snapshot"
+    fn process_inspect(pid: u32, expected_name: [u16], mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
     fn established_tcp_count() -> u32 = "ai_established_tcp_count"
 }
 
 @derive(Copy, Eq)
 enum Page { Overview, Applications, Activity, Rules, About }
 @derive(Copy, Eq)
-enum Msg { Navigate(Page), RefreshProcesses }
+enum Msg { Navigate(Page), RefreshProcesses, InspectProcess(u32) }
 
 struct State {
     inventory: ProcessInventory = ProcessInventory {},
+    details: ProcessDetails = ProcessDetails {},
     established_tcp_count: u32 = 0,
     active_page: Page = Page.Overview,
 }
@@ -55,6 +67,45 @@ fn process_name(row: ProcessRecord) -> str {
     std.utf16.utf16_to_utf8_lossy(row.image_name[0..length])
 }
 
+fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> ProcessDetails needs { WinProbe } {
+    for i in 0u64..stored {
+        let row: ProcessRecord = rows[i]
+        if row.pid == pid {
+            let name_length: u64 = 0u64
+            while name_length < 80u64 && row.image_name[name_length] != 0u16 { name_length += 1u64 }
+            let path: Vec<u16> = Vec.with_capacity(PROCESS_PATH_CAPACITY)
+            for _j in 0u64..PROCESS_PATH_CAPACITY { path.push(0u16) }
+            let created: u64 = 0u64
+            let win_error: u32 = 0u32
+            let status = WinProbe.process_inspect(pid, row.image_name[0..name_length], mut path, mut created, mut win_error)
+            let path_length: u64 = 0u64
+            while path_length < path.len() && path[path_length] != 0u16 { path_length += 1u64 }
+            return ProcessDetails {
+                selected_pid: pid,
+                status,
+                win32_error: win_error,
+                creation_time_100ns: created,
+                image_path: if status == 0u32 { std.utf16.utf16_to_utf8_lossy(path.view_of()[0..path_length]) } else { "" },
+                has_selection: true,
+            }
+        }
+    }
+    ProcessDetails { selected_pid: pid, status: 1u32, has_selection: true }
+}
+
+fn inspect_status_text(status: u32) -> str {
+    match status {
+        0u32 => "Path and process instance verified against the snapshot name.",
+        1u32 => "Invalid inspection request.",
+        2u32 => "Windows denied access or the process has already exited.",
+        3u32 => "Windows could not return the executable path.",
+        4u32 => "Windows could not return process creation time.",
+        5u32 => "Executable path exceeds the 2,048 UTF-16 character inspection limit.",
+        6u32 => "The executable name no longer matches the original snapshot; the PID may have been reused.",
+        _ => "Unknown inspection status.",
+    }
+}
+
 fn metric_card(mut v: ui.View<Msg>, key: str, caption: str, value: str, detail: str) {
     v.col(key, ui.Box { gap: 7.0 }) { mut v =>
         v.label(caption)
@@ -73,8 +124,8 @@ fn draw_overview(s: State, mut v: ui.View<Msg>) {
             else { metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "${s.established_tcp_count}", "Startup snapshot · IPv4 only") }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.2.0-dev · bounded process inventory", ui.StyleId.none())
-        v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process rows contain PID, parent PID, thread count and executable basename only.", ui.StyleId.none())
+        v.text("build-state", "0.2.1-dev · on-demand process identity", ui.StyleId.none())
+        v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
 }
@@ -91,17 +142,29 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
             v.scroll("process-list", ui.Box { h: .Fill, gap: 5.0 }) { mut v =>
                 for i in 0u64..s.inventory.stored {
                     let row: ProcessRecord = s.inventory.rows[i]
-                    v.row_ix(i, ui.Box { gap: 12.0, h: .Fixed(26.0), align: .Center }) { mut v =>
+                    v.row_ix(i, ui.Box { gap: 12.0, h: .Fixed(30.0), align: .Center }) { mut v =>
                         v.text("name", process_name(row), ui.StyleId.none())
                         v.text("pid", "PID ${row.pid}", ui.StyleId.none())
                         v.text("parent", "PPID ${row.parent_pid}", ui.StyleId.none())
-                        v.text("threads", "${row.thread_count} threads", ui.StyleId.none())
-                        v.text("priority", "Priority ${row.base_priority}", ui.StyleId.none())
+                        v.button("inspect", "Inspect", .InspectProcess(row.pid))
                     }
                 }
             }
         }
-        v.text("limits", "Executable basenames are not verified identities. Full paths, signatures, hashes, lifecycle events and automatic monitoring are not implemented.", ui.StyleId.none())
+        if s.details.has_selection {
+            v.col("process-details", ui.Box { gap: 7.0 }) { mut v =>
+                v.text("detail-title", "PROCESS INSPECTOR  ·  PID ${s.details.selected_pid}", ui.StyleId.none())
+                v.text("detail-status", inspect_status_text(s.details.status), ui.StyleId.none())
+                if s.details.status == 0u32 {
+                    v.text("image-path", s.details.image_path, ui.StyleId.none())
+                    v.text("instance-id", "Creation FILETIME: ${s.details.creation_time_100ns}", ui.StyleId.none())
+                    v.text("instance-note", "Creation time is returned for this open process handle and can distinguish later PID reuse.", ui.StyleId.none())
+                } else {
+                    v.text("win32-error", "Windows error: ${s.details.win32_error}", ui.StyleId.none())
+                }
+            }
+        }
+        v.text("limits", "Executable basenames are not verified identities. Digital signatures, file hashes, lifecycle events and automatic monitoring are not implemented.", ui.StyleId.none())
     }
 }
 fn draw_activity(mut v: ui.View<Msg>) {
@@ -121,7 +184,7 @@ fn draw_rules(mut v: ui.View<Msg>) {
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.2.0-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("version", "Version 0.2.1-dev · one free edition for everyone", ui.StyleId.none())
         v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
         v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
@@ -132,7 +195,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.2.0-dev", ui.StyleId.none())
+            v.text("version", "0.2.1-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>
@@ -167,7 +230,13 @@ pub fn main() -> u8 needs { WinProbe } {
             |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
                 match move msg {
                     .Navigate(page) => s.active_page = page
-                    .RefreshProcesses => s.inventory = collect_processes()
+                    .RefreshProcesses => {
+                        s.inventory = collect_processes()
+                        s.details = ProcessDetails {}
+                    }
+                    .InspectProcess(pid) => {
+                        s.details = inspect_selected_process(pid, s.inventory.rows.view_of(), s.inventory.stored)
+                    }
                 }
                 move cmds
             })
