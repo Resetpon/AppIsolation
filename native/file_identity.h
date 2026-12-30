@@ -20,7 +20,7 @@
 #define AI_SIGNATURE_UNSIGNED 2u
 #define AI_SIGNATURE_NOT_TRUSTED 3u
 
-/* Hashes the opened file and evaluates its embedded Authenticode signature.
+/* Hashes the opened file and evaluates Authenticode trust on that same handle.
  * Signature verification uses the local Windows trust policy and does not
  * perform online revocation retrieval. No file contents are modified. */
 uint32_t ai_file_inspect(

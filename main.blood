@@ -141,7 +141,7 @@ fn signature_status_text(status: u32) -> str {
     match status {
         0u32 => "Not checked.",
         1u32 => "Trusted by the local Windows Authenticode policy.",
-        2u32 => "No embedded Authenticode signature was found.",
+        2u32 => "Windows did not find an Authenticode signature for this file.",
         3u32 => "Windows did not establish signature trust.",
         _ => "Unknown signature status.",
     }
@@ -218,6 +218,7 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                     v.text("instance-id", "Creation FILETIME: ${s.details.creation_time_100ns}", ui.StyleId.none())
                     v.text("instance-note", if s.details.identity_verified { "Creation time matches the timestamp captured during refresh." } else { "No creation-time baseline was available during refresh; only the executable basename was checked." }, ui.StyleId.none())
                     v.text("file-check-title", "FILE INTEGRITY", ui.StyleId.none())
+                    v.text("file-check-note", "Checks the file currently at this path; it does not inspect process memory or prove the loaded image has identical bytes.", ui.StyleId.none())
                     if s.details.file_status == 0u32 {
                         v.text("file-size", "Size: ${s.details.file_size} bytes", ui.StyleId.none())
                         v.text("sha256", "SHA-256: ${s.details.sha256_hex}", ui.StyleId.none())
@@ -240,7 +241,7 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.text("limits", "SHA-256 and embedded Authenticode trust are checked on demand using the opened file handle. Publisher-name extraction, lifecycle events and continuous monitoring are not implemented.", ui.StyleId.none())
+        v.text("limits", "SHA-256 and Authenticode trust are checked on demand using the opened file handle. This does not inspect process memory. Publisher-name extraction, lifecycle events and continuous monitoring are not implemented.", ui.StyleId.none())
     }
 }
 fn draw_activity(mut v: ui.View<Msg>) {
