@@ -7,6 +7,9 @@ struct ProcessRecord {
     parent_pid: u32,
     thread_count: u32,
     base_priority: i32,
+    creation_time_100ns: u64,
+    identity_status: u32,
+    identity_error: u32,
     image_name: [u16; 260],
 }
 
@@ -23,6 +26,7 @@ struct ProcessDetails {
     status: u32 = 0u32,
     win32_error: u32 = 0u32,
     creation_time_100ns: u64 = 0u64,
+    identity_verified: bool = false,
     image_path: str = "",
     has_selection: bool = false,
 }
@@ -34,7 +38,7 @@ const QUERY_FAILED: u32 = 4294967295u32
 extern service WinProbe {
     fn process_count() -> u32 = "ai_process_count"
     fn process_snapshot(mut rows: [ProcessRecord]) -> u32 = "ai_process_snapshot"
-    fn process_inspect(pid: u32, expected_name: [u16], mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
+    fn process_inspect(pid: u32, expected_name: [u16], expected_creation_time_100ns: u64, mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
     fn established_tcp_count() -> u32 = "ai_established_tcp_count"
 }
 
@@ -53,7 +57,7 @@ struct State {
 fn collect_processes() -> ProcessInventory needs { WinProbe } {
     let rows: Vec<ProcessRecord> = Vec.with_capacity(PROCESS_ROW_CAPACITY)
     for _i in 0u64..PROCESS_ROW_CAPACITY {
-        rows.push(ProcessRecord { pid: 0u32, parent_pid: 0u32, thread_count: 0u32, base_priority: 0i32, image_name: [0u16; 260] })
+        rows.push(ProcessRecord { pid: 0u32, parent_pid: 0u32, thread_count: 0u32, base_priority: 0i32, creation_time_100ns: 0u64, identity_status: 0u32, identity_error: 0u32, image_name: [0u16; 260] })
     }
     let total: u32 = WinProbe.process_snapshot(mut rows)
     if total == QUERY_FAILED { return ProcessInventory { failed: true } }
@@ -77,7 +81,7 @@ fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> Pro
             for _j in 0u64..PROCESS_PATH_CAPACITY { path.push(0u16) }
             let created: u64 = 0u64
             let win_error: u32 = 0u32
-            let status = WinProbe.process_inspect(pid, row.image_name[0..name_length], mut path, mut created, mut win_error)
+            let status = WinProbe.process_inspect(pid, row.image_name[0..name_length], row.creation_time_100ns, mut path, mut created, mut win_error)
             let path_length: u64 = 0u64
             while path_length < path.len() && path[path_length] != 0u16 { path_length += 1u64 }
             return ProcessDetails {
@@ -85,6 +89,7 @@ fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> Pro
                 status,
                 win32_error: win_error,
                 creation_time_100ns: created,
+                identity_verified: status == 0u32 && row.identity_status == 1u32 && created == row.creation_time_100ns,
                 image_path: if status == 0u32 { std.utf16.utf16_to_utf8_lossy(path.view_of()[0..path_length]) } else { "" },
                 has_selection: true,
             }
@@ -102,6 +107,7 @@ fn inspect_status_text(status: u32) -> str {
         4u32 => "Windows could not return process creation time.",
         5u32 => "Executable path exceeds the 2,048 UTF-16 character inspection limit.",
         6u32 => "The executable name no longer matches the original snapshot; the PID may have been reused.",
+        7u32 => "The process creation time changed since refresh; the PID may have been reused.",
         _ => "Unknown inspection status.",
     }
 }
@@ -124,7 +130,7 @@ fn draw_overview(s: State, mut v: ui.View<Msg>) {
             else { metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "${s.established_tcp_count}", "Startup snapshot · IPv4 only") }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.2.1-dev · on-demand process identity", ui.StyleId.none())
+        v.text("build-state", "0.2.2-dev · on-demand process identity", ui.StyleId.none())
         v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
@@ -146,6 +152,10 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                         v.text("name", process_name(row), ui.StyleId.none())
                         v.text("pid", "PID ${row.pid}", ui.StyleId.none())
                         v.text("parent", "PPID ${row.parent_pid}", ui.StyleId.none())
+                        v.text("identity", if row.identity_status == 1u32 { "Instance time captured" } else { "Instance time unavailable" }, ui.StyleId.none())
+                        if row.identity_status != 1u32 && row.identity_error != 0u32 {
+                            v.text("identity-error", "Query error ${row.identity_error}", ui.StyleId.none())
+                        }
                         v.button("inspect", "Inspect", .InspectProcess(row.pid))
                     }
                 }
@@ -158,13 +168,13 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                 if s.details.status == 0u32 {
                     v.text("image-path", s.details.image_path, ui.StyleId.none())
                     v.text("instance-id", "Creation FILETIME: ${s.details.creation_time_100ns}", ui.StyleId.none())
-                    v.text("instance-note", "Creation time identifies the process opened now. The earlier snapshot stores only a basename, so identical-name PID reuse before inspection cannot be ruled out.", ui.StyleId.none())
-                } else if s.details.status != 1u32 && s.details.status != 6u32 {
+                    v.text("instance-note", if s.details.identity_verified { "Creation time matches the timestamp captured during refresh." } else { "No creation-time baseline was available during refresh; only the executable basename was checked." }, ui.StyleId.none())
+                } else if s.details.status != 1u32 && s.details.status != 6u32 && s.details.status != 7u32 {
                     v.text("win32-error", "Windows error: ${s.details.win32_error}", ui.StyleId.none())
                 }
             }
         }
-        v.text("limits", "Executable basenames are not verified identities. Digital signatures, file hashes, lifecycle events and automatic monitoring are not implemented.", ui.StyleId.none())
+        v.text("limits", "Creation-time comparison detects PID reuse after refresh when query access is available. The initial Toolhelp-to-open race remains; signatures, hashes, lifecycle events and monitoring are not implemented.", ui.StyleId.none())
     }
 }
 fn draw_activity(mut v: ui.View<Msg>) {
@@ -184,7 +194,7 @@ fn draw_rules(mut v: ui.View<Msg>) {
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.2.1-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("version", "Version 0.2.2-dev · one free edition for everyone", ui.StyleId.none())
         v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
         v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
@@ -195,7 +205,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.2.1-dev", ui.StyleId.none())
+            v.text("version", "0.2.2-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>

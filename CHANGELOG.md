@@ -25,6 +25,15 @@
 
 This remains a read-only snapshot, not continuous process monitoring. Full paths, signer data, hashes, lifecycle events, isolation and enforcement are not implemented.
 
+## 0.2.2-dev — Snapshot-time process identity baseline
+
+- Capture process creation FILETIME during refresh when PROCESS_QUERY_LIMITED_INFORMATION is available.
+- Preserve an explicit unavailable status and Win32 error when Windows denies or cannot provide the baseline.
+- Recheck creation time during inspection and report a PID-instance mismatch if it changed.
+- Retain basename matching as a fallback when no refresh-time baseline is available.
+- Expand portable tests for identity capture, access denial, timestamp mismatch and no-baseline fallback.
+- Document the remaining Toolhelp enumeration-to-open race; this is not a cryptographic process identity.
+
 ## 0.2.1-dev — On-demand Process Inspector
 
 - Added full executable path inspection for a selected PID.

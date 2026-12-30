@@ -15,7 +15,8 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Bounded Toolhelp32 snapshot with PID, parent PID, thread count, base priority and executable basename.
 - [x] Manual refresh; no background polling.
 - [x] On-demand full executable path and process creation time using query-only process access; basename mismatch is reported.
-- [ ] Snapshot-time process creation identity to close same-basename PID-reuse ambiguity.
+- [x] Capture process creation FILETIME during refresh where query access permits; verify it again during inspection.
+- [ ] Investigate an atomic or event-backed process identity source to close the remaining Toolhelp-to-open race.
 - [ ] Full command line collection with privacy-safe opt-in and explicit sensitive-data handling.
 - [ ] Publisher/signature metadata and SHA-256 identity.
 - [ ] Process start/exit events and parent-child lifecycle tracking.

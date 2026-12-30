@@ -2,12 +2,12 @@
 
 ## Current guarantee
 
-The 0.2.0-dev native bridge performs read-only queries:
+The 0.2.2-dev native bridge performs read-only queries:
 
-1. Toolhelp32 process enumeration. Each retained row contains PID, parent PID, thread count, base priority and executable basename. The UI retains at most 512 rows; the native function reports the total count separately so truncation is visible.
+1. Toolhelp32 process enumeration. Each retained row contains PID, parent PID, thread count, base priority and executable basename. The UI retains at most 512 rows; the native function reports the total count separately so truncation is visible. During refresh, the bridge also attempts to capture process creation FILETIME using PROCESS_QUERY_LIMITED_INFORMATION. A denied or failed query leaves the process visible with an explicit unavailable status and Win32 error.
 2. Established IPv4 TCP connection counting through IP Helper.
 
-The process snapshot is taken at startup and refreshed only after explicit user action. There is no background polling. On-demand inspection opens a selected PID with PROCESS_QUERY_LIMITED_INFORMATION, reads the full image path and process creation FILETIME, then compares the path basename with the snapshot name. It does not read process memory or request write/terminate rights. A basename match is not a cryptographic identity: because the initial snapshot does not contain a creation timestamp, reuse of a PID by another instance with the same executable basename before inspection cannot be ruled out. Signature verification and file hashing are not implemented.
+The process snapshot is taken at startup and refreshed only after explicit user action. There is no background polling. On-demand inspection opens the selected PID with PROCESS_QUERY_LIMITED_INFORMATION, reads the full image path and process creation FILETIME, compares the path basename with the snapshot name, and compares creation time with the refresh-time baseline when one was captured. A changed timestamp is reported as an instance mismatch. This detects PID reuse after the baseline capture, but it does not make Toolhelp enumeration and the subsequent process open atomic; a same-name PID reuse in that narrow interval can still be mistaken for the original row. When refresh-time access is denied, inspection falls back to the basename check and marks the identity unverified. Neither path nor creation time is a cryptographic identity. Signature verification and file hashing are not implemented.
 
 The program does not terminate processes, inject code, install drivers, modify files, edit the registry, alter firewall policy or intercept network traffic. The policy evaluator is pure logic and is not connected to enforcement.
 

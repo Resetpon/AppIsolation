@@ -45,13 +45,17 @@ static int g_inspect_open_fail;
 static int g_inspect_path_fail;
 static int g_inspect_times_fail;
 static DWORD g_inspect_pid;
+static DWORD g_current_process_pid;
 static DWORD g_inspect_creation_low;
 static DWORD g_inspect_creation_high;
 static WCHAR g_inspect_path[256];
 static DWORD g_inspect_path_len;
 
-static HANDLE test_handle(void) {
+static HANDLE snapshot_handle(void) {
     return (HANDLE)(uintptr_t)0x1234u;
+}
+static HANDLE process_handle(void) {
+    return (HANDLE)(uintptr_t)0x5678u;
 }
 
 static void fill_entry(PROCESSENTRY32W *entry, unsigned index) {
@@ -143,11 +147,11 @@ HANDLE CreateToolhelp32Snapshot(DWORD flags, DWORD process_id) {
     }
 
     g_process_cursor = 0u;
-    return test_handle();
+    return snapshot_handle();
 }
 
 BOOL Process32FirstW(HANDLE snapshot, PROCESSENTRY32W *entry) {
-    assert(snapshot == test_handle());
+    assert(snapshot == snapshot_handle());
     assert(entry != NULL);
 
     if (g_mode == TEST_PROCESS_FIRST_FAIL) {
@@ -165,7 +169,7 @@ BOOL Process32FirstW(HANDLE snapshot, PROCESSENTRY32W *entry) {
 }
 
 BOOL Process32NextW(HANDLE snapshot, PROCESSENTRY32W *entry) {
-    assert(snapshot == test_handle());
+    assert(snapshot == snapshot_handle());
     assert(entry != NULL);
 
     if (g_mode == TEST_PROCESS_NEXT_FAIL) {
@@ -183,7 +187,7 @@ BOOL Process32NextW(HANDLE snapshot, PROCESSENTRY32W *entry) {
 }
 
 BOOL CloseHandle(HANDLE handle) {
-    assert(handle == test_handle());
+    assert(handle == snapshot_handle() || handle == process_handle());
     ++g_close_count;
     return TRUE;
 }
@@ -194,11 +198,12 @@ HANDLE OpenProcess(DWORD desired_access, BOOL inherit_handle, DWORD process_id) 
     assert(desired_access == PROCESS_QUERY_LIMITED_INFORMATION);
     assert(inherit_handle == FALSE);
 
-    if (g_inspect_open_fail || process_id != g_inspect_pid) {
+    g_current_process_pid = process_id;
+    if (g_inspect_open_fail && process_id == g_inspect_pid) {
         SetLastError(ERROR_ACCESS_DENIED);
         return NULL;
     }
-    return test_handle();
+    return process_handle();
 }
 
 BOOL QueryFullProcessImageNameW(
@@ -207,7 +212,7 @@ BOOL QueryFullProcessImageNameW(
     LPWSTR image_name,
     DWORD *size
 ) {
-    assert(process == test_handle());
+    assert(process == process_handle());
     assert(flags == 0u);
     assert(image_name != NULL);
     assert(size != NULL);
@@ -237,13 +242,13 @@ BOOL GetProcessTimes(
     FILETIME *kernel_time,
     FILETIME *user_time
 ) {
-    assert(process == test_handle());
+    assert(process == process_handle());
     assert(creation != NULL);
     assert(exit_time != NULL);
     assert(kernel_time != NULL);
     assert(user_time != NULL);
 
-    if (g_inspect_times_fail) {
+    if (g_inspect_times_fail && g_current_process_pid == g_inspect_pid) {
         SetLastError(ERROR_ACCESS_DENIED);
         return FALSE;
     }
@@ -355,6 +360,7 @@ static void reset(void) {
     g_inspect_path_fail = 0;
     g_inspect_times_fail = 0;
     g_inspect_pid = 4242u;
+    g_current_process_pid = 0u;
     g_inspect_creation_low = 0x55667788u;
     g_inspect_creation_high = 0x11223344u;
     memset(g_inspect_path, 0, sizeof(g_inspect_path));
@@ -372,7 +378,10 @@ static void test_process_snapshot(void) {
     ai_process_record rows[2];
     memset(rows, 0xA5, sizeof(rows));
     assert(ai_process_snapshot(rows, 2u) == 3u);
-    assert(g_close_count == 1u);
+    assert(g_close_count == 3u);
+    assert(rows[0].identity_status == AI_PROCESS_IDENTITY_CAPTURED);
+    assert(rows[0].identity_error == ERROR_SUCCESS);
+    assert(rows[0].creation_time_100ns == (((uint64_t)0x11223344u << 32u) | 0x55667788u));
     assert(rows[0].pid == 4u);
     assert(rows[0].parent_pid == 0u);
     assert(rows[0].thread_count == 100u);
@@ -386,6 +395,7 @@ static void test_process_snapshot(void) {
     assert(rows[1].image_name[0] == 0x0416u);
     assert(rows[1].image_name[1] == (uint16_t)'x');
     assert(rows[1].image_name[259] == 0u);
+    assert(rows[1].identity_status == AI_PROCESS_IDENTITY_CAPTURED);
 
     reset();
     g_processes = 3u;
@@ -419,6 +429,16 @@ static void test_process_snapshot(void) {
     g_mode = TEST_PROCESS_NEXT_FAIL;
     ai_process_record row;
     assert(ai_process_snapshot(&row, 1u) == UINT32_MAX);
+    assert(g_close_count == 2u);
+    reset();
+    g_processes = 1u;
+    set_process(0u, 4242u, 4u, 1u, 8, "example.exe");
+    g_inspect_open_fail = 1;
+    ai_process_record unavailable;
+    assert(ai_process_snapshot(&unavailable, 1u) == 1u);
+    assert(unavailable.identity_status == AI_PROCESS_IDENTITY_UNAVAILABLE);
+    assert(unavailable.creation_time_100ns == 0u);
+    assert(unavailable.identity_error == ERROR_ACCESS_DENIED);
     assert(g_close_count == 1u);
 }
 
@@ -434,10 +454,13 @@ static void test_process_inspect(void) {
     uint64_t creation_time = 0u;
     DWORD win32_error = 999u;
 
+    const uint64_t expected_creation_time =
+        ((uint64_t)0x11223344u << 32u) | 0x55667788u;
     uint32_t status = ai_process_inspect(
         4242u,
         expected_name,
         sizeof(expected_name) / sizeof(expected_name[0]),
+        expected_creation_time,
         path,
         128u,
         &creation_time,
@@ -456,7 +479,7 @@ static void test_process_inspect(void) {
     set_inspect_path("C:\\app\\example.exe");
     g_inspect_open_fail = 1;
     status = ai_process_inspect(
-        4242u, expected_name, 11u, path, 128u,
+        4242u, expected_name, 11u, expected_creation_time, path, 128u,
         &creation_time, &win32_error
     );
     assert(status == AI_INSPECT_OPEN_FAILED);
@@ -467,7 +490,7 @@ static void test_process_inspect(void) {
     set_inspect_path("C:\\app\\example.exe");
     g_inspect_path_fail = 1;
     status = ai_process_inspect(
-        4242u, expected_name, 11u, path, 128u,
+        4242u, expected_name, 11u, expected_creation_time, path, 128u,
         &creation_time, &win32_error
     );
     assert(status == AI_INSPECT_PATH_FAILED);
@@ -478,7 +501,7 @@ static void test_process_inspect(void) {
     reset();
     set_inspect_path("C:\\app\\example.exe");
     status = ai_process_inspect(
-        4242u, expected_name, 11u, path, 8u,
+        4242u, expected_name, 11u, expected_creation_time, path, 8u,
         &creation_time, &win32_error
     );
     assert(status == AI_INSPECT_PATH_TOO_LONG);
@@ -490,7 +513,7 @@ static void test_process_inspect(void) {
     set_inspect_path("C:\\app\\example.exe");
     g_inspect_times_fail = 1;
     status = ai_process_inspect(
-        4242u, expected_name, 11u, path, 128u,
+        4242u, expected_name, 11u, expected_creation_time, path, 128u,
         &creation_time, &win32_error
     );
     assert(status == AI_INSPECT_TIMES_FAILED);
@@ -501,7 +524,7 @@ static void test_process_inspect(void) {
     reset();
     set_inspect_path("C:\\app\\other.exe");
     status = ai_process_inspect(
-        4242u, expected_name, 11u, path, 128u,
+        4242u, expected_name, 11u, expected_creation_time, path, 128u,
         &creation_time, &win32_error
     );
     assert(status == AI_INSPECT_IMAGE_MISMATCH);
@@ -510,16 +533,34 @@ static void test_process_inspect(void) {
     assert(creation_time == 0u);
 
     reset();
+    set_inspect_path("C:\\app\\example.exe");
+    status = ai_process_inspect(
+        4242u, expected_name, 11u, expected_creation_time + 1u,
+        path, 128u, &creation_time, &win32_error
+    );
+    assert(status == AI_INSPECT_INSTANCE_MISMATCH);
+    assert(g_close_count == 1u);
+    assert(path[0] == 0u);
+    assert(creation_time == expected_creation_time);
+    reset();
+    set_inspect_path("C:\\app\\example.exe");
+    status = ai_process_inspect(
+        4242u, expected_name, 11u, 0u, path, 128u,
+        &creation_time, &win32_error
+    );
+    assert(status == AI_INSPECT_OK);
+    assert(creation_time == expected_creation_time);
+    reset();
     assert(ai_process_inspect(
-        0u, expected_name, 11u, path, 128u,
+        0u, expected_name, 11u, expected_creation_time, path, 128u,
         &creation_time, &win32_error
     ) == AI_INSPECT_INVALID_ARGUMENT);
     assert(ai_process_inspect(
-        4242u, NULL, 11u, path, 128u,
+        4242u, NULL, 11u, expected_creation_time, path, 128u,
         &creation_time, &win32_error
     ) == AI_INSPECT_INVALID_ARGUMENT);
     assert(ai_process_inspect(
-        4242u, expected_name, 11u, NULL, 128u,
+        4242u, expected_name, 11u, expected_creation_time, NULL, 128u,
         &creation_time, &win32_error
     ) == AI_INSPECT_INVALID_ARGUMENT);
 }

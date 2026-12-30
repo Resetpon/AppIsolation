@@ -16,7 +16,8 @@
  * No files, registry keys, firewall settings or network traffic are modified.
  */
 
-_Static_assert(sizeof(ai_process_record) == 536u, "ai_process_record ABI layout changed");
+_Static_assert(sizeof(ai_process_record) == 552u, "ai_process_record ABI layout changed");
+_Static_assert(offsetof(ai_process_record, image_name) == 32u, "ai_process_record field offsets changed");
 _Static_assert(sizeof(WCHAR) == sizeof(uint16_t), "Windows WCHAR must be 16 bits");
 
 static void ai_copy_process_entry(ai_process_record *out, const PROCESSENTRY32W *entry) {
@@ -35,6 +36,31 @@ static void ai_copy_process_entry(ai_process_record *out, const PROCESSENTRY32W 
         }
     }
     out->image_name[AI_PROCESS_IMAGE_NAME_UNITS - 1u] = 0u;
+}
+
+/* Capture a best-effort instance baseline while the row is being built.
+ * Access-denied and exited processes remain visible but have an unavailable identity. */
+static void ai_capture_process_identity(ai_process_record *out) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, out->pid);
+    if (process == NULL) {
+        out->identity_error = GetLastError();
+        return;
+    }
+    FILETIME creation_time;
+    FILETIME exit_time;
+    FILETIME kernel_time;
+    FILETIME user_time;
+    if (!GetProcessTimes(process, &creation_time, &exit_time, &kernel_time, &user_time)) {
+        out->identity_error = GetLastError();
+        CloseHandle(process);
+        return;
+    }
+    out->creation_time_100ns =
+        ((uint64_t)creation_time.dwHighDateTime << 32u)
+        | (uint64_t)creation_time.dwLowDateTime;
+    out->identity_status = AI_PROCESS_IDENTITY_CAPTURED;
+    out->identity_error = ERROR_SUCCESS;
+    CloseHandle(process);
 }
 
 uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity) {
@@ -66,6 +92,7 @@ uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity) {
         }
         if (records != NULL && (size_t)count < capacity) {
             ai_copy_process_entry(&records[count], &entry);
+            ai_capture_process_identity(&records[count]);
         }
         ++count;
         SetLastError(ERROR_SUCCESS);
@@ -89,6 +116,7 @@ uint32_t ai_process_inspect(
     uint32_t pid,
     const uint16_t *expected_name,
     size_t expected_name_len,
+    uint64_t expected_creation_time_100ns,
     uint16_t *path,
     size_t path_capacity,
     uint64_t *creation_time_100ns,
@@ -141,8 +169,19 @@ uint32_t ai_process_inspect(
         return ai_inspect_fail(AI_INSPECT_TIMES_FAILED, error, win32_error);
     }
 
-    /* Compare the path basename against the Toolhelp snapshot, ordinally and case-insensitively.
-     * This detects most PID-reuse races instead of silently attaching a different executable. */
+    const uint64_t actual_creation_time_100ns =
+        ((uint64_t)creation_time.dwHighDateTime << 32u)
+        | (uint64_t)creation_time.dwLowDateTime;
+    *creation_time_100ns = actual_creation_time_100ns;
+    /* A nonzero snapshot baseline detects PID reuse after the baseline was captured.
+     * Zero means Windows denied or could not provide query access during refresh. */
+    if (expected_creation_time_100ns != 0u
+        && actual_creation_time_100ns != expected_creation_time_100ns) {
+        CloseHandle(process);
+        path[0] = 0u;
+        return AI_INSPECT_INSTANCE_MISMATCH;
+    }
+    /* Compare the path basename against the Toolhelp snapshot, ordinally and case-insensitively. */
     size_t basename_start = 0u;
     for (size_t i = 0u; i < (size_t)path_chars; ++i) {
         if (path[i] == (uint16_t)'\\' || path[i] == (uint16_t)'/') {
@@ -169,9 +208,6 @@ uint32_t ai_process_inspect(
         return AI_INSPECT_IMAGE_MISMATCH;
     }
 
-    *creation_time_100ns =
-        ((uint64_t)creation_time.dwHighDateTime << 32u)
-        | (uint64_t)creation_time.dwLowDateTime;
     CloseHandle(process);
     return AI_INSPECT_OK;
 }
