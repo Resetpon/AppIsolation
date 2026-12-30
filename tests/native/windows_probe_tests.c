@@ -153,7 +153,7 @@ static void test_process_snapshot(void){
     assert(rows[0].pid==4&&rows[0].parent_pid==0&&rows[0].thread_count==100&&rows[0].base_priority==8);
     assert(rows[0].image_name[0]=='S'&&rows[0].image_name[6]==0);
     assert(rows[1].pid==4242&&rows[1].parent_pid==4&&rows[1].thread_count==6&&rows[1].base_priority==10);
-    assert(rows[1].image_name[0]==0x0416u&&rows[1].image_name[1]=='x'&&rows[1].image_name[79]==0);
+    assert(rows[1].image_name[0]==0x0416u&&rows[1].image_name[1]=='x'&&rows[1].image_name[259]==0);
     reset();g_processes=3;for(unsigned i=0;i<3;++i)set_process(i,200+i,4,1,8,"x.exe");
     assert(ai_process_snapshot(NULL,0)==3&&g_close_count==1);
     reset();assert(ai_process_snapshot(NULL,1)==UINT32_MAX&&g_close_count==0);
