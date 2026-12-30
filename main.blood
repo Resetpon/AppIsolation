@@ -278,13 +278,18 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                         v.text("sha256", "SHA-256: ${s.details.sha256_hex}", ui.StyleId.none())
                         v.text("signature-status", signature_status_text(s.details.signature_status), ui.StyleId.none())
                         v.text("signature-policy", "Local Windows trust policy · online revocation and certificate retrieval disabled.", ui.StyleId.none())
-                        if s.details.signer_metadata_status == 1u32 {
+                        if s.details.signer_subject != "" {
                             v.text("publisher", "Certificate subject: ${s.details.signer_subject}", ui.StyleId.none())
+                        }
+                        if s.details.signer_issuer != "" {
                             v.text("certificate-issuer", "Certificate issuer: ${s.details.signer_issuer}", ui.StyleId.none())
+                        }
+                        if s.details.certificate_sha256_hex != "" {
                             v.text("certificate-thumbprint", "Certificate SHA-256: ${s.details.certificate_sha256_hex}", ui.StyleId.none())
-                            v.text("signature-timestamp", if s.details.signing_time_utc == "" { "Timestamp: no timestamp signer reported" } else { "Timestamp (UTC): ${s.details.signing_time_utc}" }, ui.StyleId.none())
-                        } else {
-                            v.text("signer-metadata", "Signer certificate details unavailable or incomplete.", ui.StyleId.none())
+                        }
+                        v.text("signature-timestamp", if s.details.signing_time_utc == "" { "Timestamp: no timestamp signer reported" } else { "Timestamp (UTC): ${s.details.signing_time_utc}" }, ui.StyleId.none())
+                        if s.details.signer_metadata_status != 1u32 {
+                            v.text("signer-metadata", "Signer certificate details are incomplete or unavailable.", ui.StyleId.none())
                             v.text("signer-metadata-error", "Metadata status ${s.details.signer_metadata_status}; error ${s.details.signer_metadata_error}", ui.StyleId.none())
                         }
                         if s.details.signature_status != 1u32 {
@@ -304,7 +309,7 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.text("limits", "SHA-256 and Authenticode trust are checked on demand using the opened file handle. This does not inspect process memory. Publisher-name extraction, lifecycle events and continuous monitoring are not implemented.", ui.StyleId.none())
+        v.text("limits", "SHA-256 and Authenticode trust are checked on demand using the opened file handle. Signer certificate subject/issuer and certificate thumbprint are best-effort; metadata can be incomplete. This does not inspect process memory. Catalog signature discovery, lifecycle events and continuous monitoring are not implemented.", ui.StyleId.none())
     }
 }
 fn draw_activity(mut v: ui.View<Msg>) {

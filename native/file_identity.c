@@ -37,6 +37,11 @@ typedef CRYPT_PROVIDER_DATA *(WINAPI *AI_PFN_GET_PROVIDER_DATA)(HANDLE);
 typedef CRYPT_PROVIDER_SGNR *(WINAPI *AI_PFN_GET_PROVIDER_SIGNER)(CRYPT_PROVIDER_DATA *, DWORD, BOOL, DWORD);
 typedef CRYPT_PROVIDER_CERT *(WINAPI *AI_PFN_GET_PROVIDER_CERT)(CRYPT_PROVIDER_SGNR *, DWORD);
 
+static DWORD ai_metadata_error_or_invalid_data(void) {
+    const DWORD error = GetLastError();
+    return error == ERROR_SUCCESS ? ERROR_INVALID_DATA : error;
+}
+
 static void ai_write_two_digits(uint16_t *out, size_t offset, WORD value) {
     out[offset] = (uint16_t)('0' + (value / 10u));
     out[offset + 1u] = (uint16_t)('0' + (value % 10u));
@@ -103,7 +108,7 @@ static void ai_extract_signer_metadata(
     HMODULE wintrust_module = LoadLibraryW(L"wintrust.dll");
     if (wintrust_module == NULL) {
         *metadata_status = AI_SIGNER_METADATA_PARTIAL;
-        *metadata_error = GetLastError();
+        *metadata_error = ai_metadata_error_or_invalid_data();
         return;
     }
 
@@ -156,7 +161,7 @@ static void ai_extract_signer_metadata(
     if (name_chars > 1u && name_chars <= subject_capacity && subject[name_chars - 1u] == 0u) {
         subject_ok = TRUE;
     } else {
-        *metadata_error = GetLastError();
+        *metadata_error = ai_metadata_error_or_invalid_data();
         subject[0] = 0u;
     }
 
@@ -167,7 +172,7 @@ static void ai_extract_signer_metadata(
     if (name_chars > 1u && name_chars <= issuer_capacity && issuer[name_chars - 1u] == 0u) {
         issuer_ok = TRUE;
     } else {
-        if (*metadata_error == ERROR_SUCCESS) *metadata_error = GetLastError();
+        if (*metadata_error == ERROR_SUCCESS) *metadata_error = ai_metadata_error_or_invalid_data();
         issuer[0] = 0u;
     }
 
@@ -180,7 +185,7 @@ static void ai_extract_signer_metadata(
         ai_write_certificate_sha256(certificate_digest, certificate_sha256_hex);
         thumbprint_ok = TRUE;
     } else {
-        if (*metadata_error == ERROR_SUCCESS) *metadata_error = GetLastError();
+        if (*metadata_error == ERROR_SUCCESS) *metadata_error = ai_metadata_error_or_invalid_data();
         certificate_sha256_hex[0] = 0u;
     }
 
@@ -217,8 +222,8 @@ uint32_t ai_file_inspect(
         || sha256_hex == NULL || sha256_capacity < AI_FILE_SHA256_HEX_UNITS
         || file_size == NULL || signature_status == NULL || signature_error == NULL
         || win32_error == NULL || crypto_error == NULL
-        || signer_subject == NULL || signer_subject_capacity < AI_SIGNER_NAME_UNITS
-        || signer_issuer == NULL || signer_issuer_capacity < AI_SIGNER_NAME_UNITS
+        || signer_subject == NULL || signer_subject_capacity < AI_SIGNER_NAME_UNITS || signer_subject_capacity > UINT32_MAX
+        || signer_issuer == NULL || signer_issuer_capacity < AI_SIGNER_NAME_UNITS || signer_issuer_capacity > UINT32_MAX
         || certificate_sha256_hex == NULL || certificate_sha256_capacity < AI_FILE_SHA256_HEX_UNITS
         || signing_time_utc == NULL || signing_time_utc_capacity < AI_SIGNING_TIME_UTC_UNITS
         || signer_metadata_status == NULL || signer_metadata_error == NULL) {
