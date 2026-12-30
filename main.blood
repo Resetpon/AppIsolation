@@ -1,31 +1,58 @@
 namespace appisolation
 
-/// Minimal read-only Windows telemetry boundary.
-/// The native functions only query the operating system; they do not modify it.
+@derive(Copy)
+@repr(C)
+struct ProcessRecord {
+    pid: u32,
+    parent_pid: u32,
+    thread_count: u32,
+    base_priority: i32,
+    image_name: [u16; 80],
+}
+
+struct ProcessInventory {
+    rows: Vec<ProcessRecord> = [],
+    total: u32 = 0,
+    stored: u64 = 0,
+    failed: bool = false,
+    truncated: bool = false,
+}
+
+const PROCESS_ROW_CAPACITY: u64 = 512u64
+const QUERY_FAILED: u32 = 4294967295u32
+
 extern service WinProbe {
     fn process_count() -> u32 = "ai_process_count"
+    fn process_snapshot(mut rows: [ProcessRecord]) -> u32 = "ai_process_snapshot"
     fn established_tcp_count() -> u32 = "ai_established_tcp_count"
 }
 
 @derive(Copy, Eq)
-enum Page {
-    Overview,
-    Applications,
-    Activity,
-    Rules,
-    About,
-}
-
+enum Page { Overview, Applications, Activity, Rules, About }
 @derive(Copy, Eq)
-enum Msg {
-    Navigate(Page),
-}
+enum Msg { Navigate(Page), RefreshProcesses }
 
-@derive(Copy)
 struct State {
-    process_count: u32 = 0,
+    inventory: ProcessInventory = ProcessInventory {},
     established_tcp_count: u32 = 0,
     active_page: Page = Page.Overview,
+}
+
+fn collect_processes() -> ProcessInventory needs { WinProbe } {
+    let rows: Vec<ProcessRecord> = Vec.with_capacity(PROCESS_ROW_CAPACITY)
+    for _i in 0u64..PROCESS_ROW_CAPACITY {
+        rows.push(ProcessRecord { pid: 0u32, parent_pid: 0u32, thread_count: 0u32, base_priority: 0i32, image_name: [0u16; 80] })
+    }
+    let total: u32 = WinProbe.process_snapshot(mut rows)
+    if total == QUERY_FAILED { return ProcessInventory { failed: true } }
+    let stored: u64 = std.num.min(total.to_u64(), PROCESS_ROW_CAPACITY)
+    ProcessInventory { rows: move rows, total, stored, failed: false, truncated: total.to_u64() > PROCESS_ROW_CAPACITY }
+}
+
+fn process_name(row: ProcessRecord) -> str {
+    let length: u64 = 0u64
+    while length < 80u64 && row.image_name[length] != 0u16 { length += 1u64 }
+    std.utf16.utf16_to_utf8_lossy(row.image_name[0..length])
 }
 
 fn metric_card(mut v: ui.View<Msg>, key: str, caption: str, value: str, detail: str) {
@@ -35,80 +62,77 @@ fn metric_card(mut v: ui.View<Msg>, key: str, caption: str, value: str, detail: 
         v.text("detail", detail, ui.StyleId.none())
     }
 }
-
 fn draw_overview(s: State, mut v: ui.View<Msg>) {
     v.col("overview", ui.Box { gap: 16.0 }) { mut v =>
         v.text("headline", "Security overview", ui.StyleId.none())
         v.text("mode", "READ-ONLY SNAPSHOT  ·  NO SYSTEM CHANGES", ui.StyleId.none())
         v.row("metrics", ui.Box { gap: 28.0 }) { mut v =>
-            if s.process_count == 4294967295u32 {
-                metric_card(mut v, "process-card", "RUNNING PROCESSES", "Unavailable", "Windows query failed")
-            } else {
-                metric_card(mut v, "process-card", "RUNNING PROCESSES", "${s.process_count}", "Snapshot at application start")
-            }
-            if s.established_tcp_count == 4294967295u32 {
-                metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "Unavailable", "Windows query failed")
-            } else {
-                metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "${s.established_tcp_count}", "All processes · IPv4 only")
-            }
+            if s.inventory.failed { metric_card(mut v, "process-card", "RUNNING PROCESSES", "Unavailable", "Windows query failed") }
+            else { metric_card(mut v, "process-card", "RUNNING PROCESSES", "${s.inventory.total}", "Manually refreshable snapshot") }
+            if s.established_tcp_count == QUERY_FAILED { metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "Unavailable", "Windows query failed") }
+            else { metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "${s.established_tcp_count}", "Startup snapshot · IPv4 only") }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.1.1-dev · telemetry foundation", ui.StyleId.none())
-        v.text("safety-notice", "This build does not sandbox, block, or modify applications. The figures above are a one-time startup snapshot.", ui.StyleId.none())
+        v.text("build-state", "0.2.0-dev · bounded process inventory", ui.StyleId.none())
+        v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process rows contain PID, parent PID, thread count and executable basename only.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
 }
-
-fn draw_applications(mut v: ui.View<Msg>) {
-    v.col("applications", ui.Box { gap: 12.0 }) { mut v =>
-        v.text("title", "Applications", ui.StyleId.none())
-        v.text("status", "PROCESS INVENTORY IS NOT IMPLEMENTED YET", ui.StyleId.none())
-        v.text("description", "The current build only reads the total process count. It does not collect executable paths, command lines, publishers, hashes, or parent-child details.", ui.StyleId.none())
-        v.text("next", "Planned: per-process identity, publisher signature, parent process and application profile.", ui.StyleId.none())
+fn draw_applications(s: State, mut v: ui.View<Msg>) {
+    v.col("applications", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        v.row("toolbar", ui.Box { gap: 12.0 }) { mut v =>
+            v.text("title", "Process inventory", ui.StyleId.none())
+            v.button("refresh", "Refresh snapshot", .RefreshProcesses)
+        }
+        if s.inventory.failed { v.text("error", "Windows could not enumerate the process snapshot.", ui.StyleId.none()) }
+        else {
+            v.text("count", "${s.inventory.stored} shown · ${s.inventory.total} total · read-only", ui.StyleId.none())
+            if s.inventory.truncated { v.text("truncated", "Display limit reached: only the first 512 entries are retained.", ui.StyleId.none()) }
+            v.scroll("process-list", ui.Box { h: .Fill, gap: 5.0 }) { mut v =>
+                for i in 0u64..s.inventory.stored {
+                    let row: ProcessRecord = s.inventory.rows[i]
+                    v.row_ix(i, ui.Box { gap: 12.0, h: .Fixed(26.0), align: .Center }) { mut v =>
+                        v.text("name", process_name(row), ui.StyleId.none())
+                        v.text("pid", "PID ${row.pid}", ui.StyleId.none())
+                        v.text("parent", "PPID ${row.parent_pid}", ui.StyleId.none())
+                        v.text("threads", "${row.thread_count} threads", ui.StyleId.none())
+                        v.text("priority", "Priority ${row.base_priority}", ui.StyleId.none())
+                    }
+                }
+            }
+        }
+        v.text("limits", "Executable basenames are not verified identities. Full paths, signatures, hashes, lifecycle events and automatic monitoring are not implemented.", ui.StyleId.none())
     }
 }
-
 fn draw_activity(mut v: ui.View<Msg>) {
     v.col("activity", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "Activity", ui.StyleId.none())
         v.text("status", "EVENT COLLECTION IS NOT IMPLEMENTED YET", ui.StyleId.none())
-        v.text("description", "No file, registry, process-start, or network event history is collected in this build. No traffic is intercepted.", ui.StyleId.none())
-        v.text("next", "Planned: a bounded local event timeline with rotation and export controls.", ui.StyleId.none())
+        v.text("description", "No file, registry, process-start, or network event history is collected. No traffic is intercepted.", ui.StyleId.none())
     }
 }
-
 fn draw_rules(mut v: ui.View<Msg>) {
     v.col("rules", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "Rules", ui.StyleId.none())
         v.text("status", "POLICY PREVIEW ONLY  ·  NO ENFORCEMENT", ui.StyleId.none())
-        v.text("description", "A deterministic policy evaluator and unit tests are present in the source tree. Its decisions are not connected to Windows security controls.", ui.StyleId.none())
-        v.text("next", "Planned: editable per-application rules, conflict checks, simulation, and explicit approval before any enforcement feature.", ui.StyleId.none())
+        v.text("description", "The policy evaluator is not connected to Windows security controls.", ui.StyleId.none())
     }
 }
-
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.1.1-dev · one free edition for everyone", ui.StyleId.none())
-        v.text("copyright", "Copyright (C) 2026 AppIsolation contributors.", ui.StyleId.none())
-        v.text("license-title", "LICENSE", ui.StyleId.none())
-        v.text("license", "This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or (at your option) any later version.", ui.StyleId.none())
-        v.text("warranty", "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.", ui.StyleId.none())
-        v.text("license-copy", "A copy of the GNU GPL is included as LICENSE in the source distribution. The full license text is available at https://www.gnu.org/licenses/gpl-3.0.html.", ui.StyleId.none())
-        v.text("source", "Source code: https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
+        v.text("version", "Version 0.2.0-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
+        v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
 }
-
 fn draw(s: State, mut v: ui.View<Msg>) {
     let theme = ui.Theme.dark()
-    let root_style = v.style(ui.Style {
-        bg: .Some(theme.bg),
-        pad: ui.Insets.all(22.0),
-    })
+    let root_style = v.style(ui.Style { bg: .Some(theme.bg), pad: ui.Insets.all(22.0) })
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.1.1-dev", ui.StyleId.none())
+            v.text("version", "0.2.0-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>
@@ -126,7 +150,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.col("content", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
                 match s.active_page {
                     Page.Overview => draw_overview(s, mut v)
-                    Page.Applications => draw_applications(mut v)
+                    Page.Applications => draw_applications(s, mut v)
                     Page.Activity => draw_activity(mut v)
                     Page.Rules => draw_rules(mut v)
                     Page.About => draw_about(mut v)
@@ -135,29 +159,17 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         }
     }
 }
-
-fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    match msg {
-        .Navigate(page) => s.active_page = page
-    }
-    move cmds
-}
-
 pub fn main() -> u8 needs { WinProbe } {
-    let processes = WinProbe.process_count()
+    let inventory = collect_processes()
     let connections = WinProbe.established_tcp_count()
     provide { ui.WindowHost } {
-        ui.run(
-            "AppIsolation",
-            980.0,
-            620.0,
-            State {
-                process_count: processes,
-                established_tcp_count: connections,
-                active_page: Page.Overview,
-            },
-            draw,
-            on,
-        )
+        ui.run("AppIsolation", 980.0, 620.0, State { inventory: move inventory, established_tcp_count: connections, active_page: Page.Overview }, draw,
+            |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
+                match move msg {
+                    .Navigate(page) => s.active_page = page
+                    .RefreshProcesses => s.inventory = collect_processes()
+                }
+                move cmds
+            })
     }
 }
