@@ -4,7 +4,7 @@
 
 - Add an IPv4 owner-PID TCP-table query that maps ESTABLISHED connection counts to retained process rows.
 - Keep an overall established-connection total, including connections owned by processes outside the displayed 512-row set.
-- Bound TCP-table allocation to 32 MiB and reject malformed table lengths; report query/allocation errors without failing process enumeration.
+- Bound TCP-table allocation to 32 MiB and validate the actual byte count returned by IP Helper, rejecting truncated or malformed tables; report query/allocation errors without failing process enumeration.
 - Replace repeated linear PID scans with a fixed 1,024-bucket lookup table for bounded, predictable aggregation.
 - Refresh network counts alongside the manual process snapshot and show them per application in the Blood UI.
 - Document that process and TCP table queries are not atomic and can briefly disagree during process churn or PID reuse.
