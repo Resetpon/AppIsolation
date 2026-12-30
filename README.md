@@ -6,7 +6,7 @@ Free, open-source application monitoring and isolation for Windows 11. One unifi
 
 AppIsolation is developed with assistance from **ChatGPT (OpenAI)**. The main application, interface and policy logic are written in **Blood**. A small **C / Win32** layer is used only where direct access to Windows APIs is required.
 
-> Development status: 0.2.4-dev. Not a security product yet. The current build takes a bounded, read-only process snapshot, maps established IPv4 TCP connections to process IDs, captures process creation timestamps where query access permits, computes SHA-256 for a selected executable and evaluates its Authenticode trust using Windows. It does not sandbox, block or modify applications. Do not rely on it to protect a computer.
+> Development status: 0.2.5-dev. Not a security product yet. The current build takes a bounded, read-only process snapshot, maps established IPv4 TCP connections to process IDs, captures process creation timestamps where query access permits, computes SHA-256 for a selected executable and evaluates its Authenticode trust using Windows. For trusted embedded signatures it also attempts to read certificate subject/issuer, certificate SHA-256 thumbprint and a timestamp countersigner. It does not sandbox, block or modify applications. Do not rely on it to protect a computer.
 
 ## Current implementation
 
@@ -14,13 +14,16 @@ AppIsolation is developed with assistance from **ChatGPT (OpenAI)**. The main ap
 - Read-only Toolhelp32 inventory: PID, parent PID, thread count, base priority and executable basename; captures a process creation FILETIME for each retained row when limited query access is available.
 - On-demand Process Inspector: re-queries the full executable path and process creation FILETIME using PROCESS_QUERY_LIMITED_INFORMATION only; compares both the executable basename and the saved creation-time baseline when available.
 - On-demand file integrity check: computes SHA-256 through Windows CNG in bounded 64 KiB reads and evaluates Authenticode trust with WinVerifyTrust using the same read-only file handle.
+- Optional signer metadata: certificate subject/issuer display names, certificate SHA-256 thumbprint and a UTC timestamp when WinTrust exposes a timestamp countersigner.
 - Up to 512 retained process rows; manual refresh only, no background polling.
 - Per-process and overall established IPv4 TCP connection counts via IP Helper owner-PID data, refreshed with the process snapshot.
 - Deterministic policy preview and unit tests; not connected to enforcement.
 - Portable C tests for process inventory and file-integrity API plumbing, including bounded reads, signature-state mapping, failures and cleanup. The shims do not validate the real Windows cryptographic provider or trust store.
 - GitHub Actions for portable native tests and Windows Blood validation/build.
 
-The process list contains executable basenames only. Command lines, signer/publisher names, certificate details, process lifecycle events, individual TCP endpoint details, UDP and IPv6 activity are not yet collected. The network view reports only the count of established IPv4 TCP connections attributed by owner PID; it does not capture packets or connection history. Process enumeration and the TCP table are separate Windows snapshots, so process start/exit and PID reuse can cause brief attribution mismatches; these counts are informational, not security decisions. SHA-256 and Authenticode trust are evaluated only after the user selects Inspect; results are not persisted. Hashing and trust evaluation use one opened file handle, and hashing rejects the result if the number of bytes read differs from the file size measured at open. This catches file growth or shrinkage during the read but not every possible same-size mutation. A digest does not establish that a file is safe or prove that its bytes match the image already mapped into a running process. The check describes the file currently at the reported path when Inspect is run; it does not inspect process memory. WinTrust uses the local Windows policy with online revocation checks and certificate retrieval disabled, so current revocation status is not established. Creation-time comparison detects PID reuse after the baseline was captured when query access is available, but cannot eliminate the Toolhelp-to-open race.
+WinTrust signer metadata is best-effort and retrieved from the live provider state only after the local trust policy accepts an embedded signature. WTHelper functions are dynamically resolved because Microsoft documents no import library and warns that these APIs may change. Missing metadata does not change the Authenticode trust result. A timestamp is displayed only when a timestamp signer is actually reported; current verification time is never presented as signing time. Catalog-signed files are not separately enumerated yet.
+
+The process list contains executable basenames only. Command lines, extended signer/certificate-chain diagnostics, process lifecycle events, individual TCP endpoint details, UDP and IPv6 activity are not yet collected. The optional certificate subject/issuer and thumbprint refer to the first embedded Authenticode signer exposed by WinTrust. The network view reports only the count of established IPv4 TCP connections attributed by owner PID; it does not capture packets or connection history. Process enumeration and the TCP table are separate Windows snapshots, so process start/exit and PID reuse can cause brief attribution mismatches; these counts are informational, not security decisions. SHA-256 and Authenticode trust are evaluated only after the user selects Inspect; results are not persisted. Hashing and trust evaluation use one opened file handle, and hashing rejects the result if the number of bytes read differs from the file size measured at open. This catches file growth or shrinkage during the read but not every possible same-size mutation. A digest does not establish that a file is safe or prove that its bytes match the image already mapped into a running process. The check describes the file currently at the reported path when Inspect is run; it does not inspect process memory. WinTrust uses the local Windows policy with online revocation checks and certificate retrieval disabled, so current revocation status is not established. Creation-time comparison detects PID reuse after the baseline was captured when query access is available, but cannot eliminate the Toolhelp-to-open race.
 
 ## Planned development
 
@@ -38,7 +41,7 @@ See docs/ROADMAP.md, docs/SECURITY_MODEL.md, docs/WINDOWS_SECURITY_PRIMITIVES.md
 
 - Blood 0.0.28 for application logic, policy and native UI.
 - C / Win32 for the narrow native bridge.
-- Windows SDK Toolhelp32, IP Helper owner-PID TCP tables, CNG BCrypt and WinTrust APIs.
+- Windows SDK Toolhelp32, IP Helper owner-PID TCP tables, CNG BCrypt, WinTrust and Crypt32 APIs.
 
 Windows 11 x64 requirements: Blood 0.0.28, Clang 16+, lld-link.exe, Visual Studio Build Tools with C++ workload and Windows SDK, PowerShell 5.1+.
 

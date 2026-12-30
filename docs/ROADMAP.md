@@ -20,7 +20,8 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [ ] Full command line collection with privacy-safe opt-in and explicit sensitive-data handling.
 - [x] On-demand SHA-256 through Windows CNG for the selected executable.
 - [x] On-demand WinVerifyTrust Authenticode trust evaluation on the same opened file handle; local-cache-only and no online revocation check.
-- [ ] Extract signer/publisher name, certificate thumbprint and timestamp details; evaluate catalog-signature handling.
+- [x] Best-effort certificate subject/issuer, SHA-256 thumbprint and timestamp countersigner display for locally trusted embedded Authenticode signatures.
+- [ ] Catalog-signature discovery and richer signer/certificate-chain diagnostics.
 - [ ] Process start/exit events and parent-child lifecycle tracking.
 - [ ] File and registry event collector with bounded buffers.
 - [x] Per-process established IPv4 TCP counts mapped by owner PID in the process snapshot (best-effort; process and TCP snapshots are not atomic).

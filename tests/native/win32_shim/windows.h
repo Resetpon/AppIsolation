@@ -3,7 +3,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#define WINAPI
+typedef unsigned char BYTE;
+typedef uint16_t WORD;
 typedef void *HANDLE;
+typedef void *HMODULE;
+typedef const char *LPCSTR;
+typedef void (*FARPROC)(void);
 typedef uint32_t DWORD;
 typedef int32_t LONG;
 typedef int BOOL;
@@ -12,6 +18,9 @@ typedef uint16_t WCHAR;
 typedef WCHAR *LPWSTR;
 typedef const WCHAR *LPCWCH;
 typedef struct _FILETIME { DWORD dwLowDateTime; DWORD dwHighDateTime; } FILETIME;
+typedef struct _SYSTEMTIME {
+    WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
+} SYSTEMTIME;
 #define NO_ERROR 0u
 #define TRUE 1
 #define FALSE 0
@@ -23,6 +32,7 @@ typedef struct _FILETIME { DWORD dwLowDateTime; DWORD dwHighDateTime; } FILETIME
 #define ERROR_FILE_INVALID 1006u
 #define ERROR_ARITHMETIC_OVERFLOW 534u
 #define ERROR_INVALID_PARAMETER 87u
+#define ERROR_PROC_NOT_FOUND 127u
 #define ERROR_INSUFFICIENT_BUFFER 122u
 #define ERROR_ACCESS_DENIED 5u
 #define ERROR_NO_MORE_FILES 18u
@@ -36,6 +46,10 @@ typedef struct _FILETIME { DWORD dwLowDateTime; DWORD dwHighDateTime; } FILETIME
 #define AF_INET 2u
 void SetLastError(DWORD error);
 DWORD GetLastError(void);
+HMODULE LoadLibraryW(const WCHAR *name);
+FARPROC GetProcAddress(HMODULE module, LPCSTR name);
+BOOL FreeLibrary(HMODULE module);
+BOOL FileTimeToSystemTime(const FILETIME *file_time, SYSTEMTIME *system_time);
 HANDLE GetProcessHeap(void);
 void *HeapAlloc(HANDLE heap,DWORD flags,size_t bytes);
 BOOL HeapFree(HANDLE heap,DWORD flags,void *memory);

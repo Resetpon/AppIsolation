@@ -17,6 +17,33 @@ typedef struct _WINTRUST_DATA {
 #define WTD_REVOCATION_CHECK_NONE 0x00000010u
 #define WTD_CACHE_ONLY_URL_RETRIEVAL 0x00001000u
 #define TRUST_E_NOSIGNATURE ((LONG)0x800B0100u)
+
+typedef struct _CERT_CONTEXT CERT_CONTEXT;
+typedef const CERT_CONTEXT *PCCERT_CONTEXT;
+typedef struct _CRYPT_PROVIDER_CERT {
+    DWORD cbStruct;
+    PCCERT_CONTEXT pCert;
+} CRYPT_PROVIDER_CERT;
+typedef struct _CRYPT_PROVIDER_SGNR {
+    DWORD cbStruct;
+    FILETIME sftVerifyAsOf;
+    DWORD csCertChain;
+    CRYPT_PROVIDER_CERT *pasCertChain;
+    DWORD dwSignerType;
+    void *psSigner;
+    DWORD dwError;
+    DWORD csCounterSigners;
+    struct _CRYPT_PROVIDER_SGNR *pasCounterSigners;
+    void *pChainContext;
+} CRYPT_PROVIDER_SGNR;
+typedef struct _CRYPT_PROVIDER_DATA {
+    DWORD cbStruct;
+    WINTRUST_DATA *pWintrustData;
+    DWORD csSigners;
+    CRYPT_PROVIDER_SGNR *pasSigners;
+} CRYPT_PROVIDER_DATA;
+#define SGNR_TYPE_TIMESTAMP 0x00000010u
+
 extern const GUID WINTRUST_ACTION_GENERIC_VERIFY_V2;
 LONG WinVerifyTrust(HWND,GUID*,void*);
 #endif

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5-dev — Authenticode signer metadata
+
+- Dynamically resolve WinTrust provider helper APIs after a successful local Authenticode trust result.
+- Display the signing certificate subject and issuer display names and the certificate SHA-256 thumbprint.
+- Display a UTC signing timestamp only when WinTrust exposes a timestamp countersigner; never substitute inspection time.
+- Keep signer metadata best-effort and separate from the independent signature trust result; preserve partial/unavailable states and errors.
+- Link Crypt32 for certificate name and certificate-property APIs.
+- Add API-shim coverage for signer metadata, thumbprint encoding, timestamp formatting and missing/partial provider data.
+- Document that WTHelper APIs have no import library and may change; catalog signatures remain future work.
+
 ## 0.2.4-dev — Per-process IPv4 TCP ownership counts
 
 - Add an IPv4 owner-PID TCP-table query that maps ESTABLISHED connection counts to retained process rows.

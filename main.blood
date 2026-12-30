@@ -39,6 +39,12 @@ struct ProcessDetails {
     signature_error: u32 = 0u32,
     file_win32_error: u32 = 0u32,
     crypto_error: u32 = 0u32,
+    signer_metadata_status: u32 = 0u32,
+    signer_metadata_error: u32 = 0u32,
+    signer_subject: str = "",
+    signer_issuer: str = "",
+    certificate_sha256_hex: str = "",
+    signing_time_utc: str = "",
     has_selection: bool = false,
 }
 
@@ -51,7 +57,7 @@ extern service WinProbe {
     fn process_snapshot(mut rows: [ProcessRecord]) -> u32 = "ai_process_snapshot"
     fn process_tcp_counts(mut rows: [ProcessRecord], process_count: u64, mut established_total: u32, mut win32_error: u32) -> u32 = "ai_process_tcp_counts"
     fn process_inspect(pid: u32, expected_name: [u16], expected_creation_time_100ns: u64, mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
-    fn file_inspect(path: [u16], mut sha256_hex: [u16], mut file_size: u64, mut signature_status: u32, mut signature_error: u32, mut win32_error: u32, mut crypto_error: u32) -> u32 = "ai_file_inspect"
+    fn file_inspect(path: [u16], mut sha256_hex: [u16], mut file_size: u64, mut signature_status: u32, mut signature_error: u32, mut win32_error: u32, mut crypto_error: u32, mut signer_subject: [u16], mut signer_issuer: [u16], mut certificate_sha256_hex: [u16], mut signing_time_utc: [u16], mut signer_metadata_status: u32, mut signer_metadata_error: u32) -> u32 = "ai_file_inspect"
 }
 
 @derive(Copy, Eq)
@@ -114,11 +120,29 @@ fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> Pro
             let signature_error: u32 = 0u32
             let file_win32_error: u32 = 0u32
             let crypto_error: u32 = 0u32
+            let signer_subject: Vec<u16> = Vec.with_capacity(512u64)
+            for _s in 0u64..512u64 { signer_subject.push(0u16) }
+            let signer_issuer: Vec<u16> = Vec.with_capacity(512u64)
+            for _i in 0u64..512u64 { signer_issuer.push(0u16) }
+            let certificate_sha256: Vec<u16> = Vec.with_capacity(65u64)
+            for _c in 0u64..65u64 { certificate_sha256.push(0u16) }
+            let signing_time: Vec<u16> = Vec.with_capacity(25u64)
+            for _t in 0u64..25u64 { signing_time.push(0u16) }
+            let signer_metadata_status: u32 = 0u32
+            let signer_metadata_error: u32 = 0u32
             let file_status = if status == 0u32 {
-                WinProbe.file_inspect(path.view_of()[0..path_length], mut sha_buffer, mut file_size, mut signature_status, mut signature_error, mut file_win32_error, mut crypto_error)
+                WinProbe.file_inspect(path.view_of()[0..path_length], mut sha_buffer, mut file_size, mut signature_status, mut signature_error, mut file_win32_error, mut crypto_error, mut signer_subject, mut signer_issuer, mut certificate_sha256, mut signing_time, mut signer_metadata_status, mut signer_metadata_error)
             } else { 1u32 }
             let sha_length: u64 = 0u64
             while sha_length < sha_buffer.len() && sha_buffer[sha_length] != 0u16 { sha_length += 1u64 }
+            let subject_length: u64 = 0u64
+            while subject_length < signer_subject.len() && signer_subject[subject_length] != 0u16 { subject_length += 1u64 }
+            let issuer_length: u64 = 0u64
+            while issuer_length < signer_issuer.len() && signer_issuer[issuer_length] != 0u16 { issuer_length += 1u64 }
+            let cert_sha_length: u64 = 0u64
+            while cert_sha_length < certificate_sha256.len() && certificate_sha256[cert_sha_length] != 0u16 { cert_sha_length += 1u64 }
+            let timestamp_length: u64 = 0u64
+            while timestamp_length < signing_time.len() && signing_time[timestamp_length] != 0u16 { timestamp_length += 1u64 }
             return ProcessDetails {
                 selected_pid: pid,
                 status,
@@ -133,6 +157,12 @@ fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> Pro
                 signature_error,
                 file_win32_error,
                 crypto_error,
+                signer_metadata_status,
+                signer_metadata_error,
+                signer_subject: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(signer_subject.view_of()[0..subject_length]) } else { "" },
+                signer_issuer: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(signer_issuer.view_of()[0..issuer_length]) } else { "" },
+                certificate_sha256_hex: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(certificate_sha256.view_of()[0..cert_sha_length]) } else { "" },
+                signing_time_utc: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(signing_time.view_of()[0..timestamp_length]) } else { "" },
                 has_selection: true,
             }
         }
@@ -197,7 +227,7 @@ fn draw_overview(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.2.4-dev · on-demand process identity", ui.StyleId.none())
+        v.text("build-state", "0.2.5-dev · on-demand process identity", ui.StyleId.none())
         v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
@@ -248,6 +278,15 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                         v.text("sha256", "SHA-256: ${s.details.sha256_hex}", ui.StyleId.none())
                         v.text("signature-status", signature_status_text(s.details.signature_status), ui.StyleId.none())
                         v.text("signature-policy", "Local Windows trust policy · online revocation and certificate retrieval disabled.", ui.StyleId.none())
+                        if s.details.signer_metadata_status == 1u32 {
+                            v.text("publisher", "Certificate subject: ${s.details.signer_subject}", ui.StyleId.none())
+                            v.text("certificate-issuer", "Certificate issuer: ${s.details.signer_issuer}", ui.StyleId.none())
+                            v.text("certificate-thumbprint", "Certificate SHA-256: ${s.details.certificate_sha256_hex}", ui.StyleId.none())
+                            v.text("signature-timestamp", if s.details.signing_time_utc == "" { "Timestamp: no timestamp signer reported" } else { "Timestamp (UTC): ${s.details.signing_time_utc}" }, ui.StyleId.none())
+                        } else {
+                            v.text("signer-metadata", "Signer certificate details unavailable or incomplete.", ui.StyleId.none())
+                            v.text("signer-metadata-error", "Metadata status ${s.details.signer_metadata_status}; error ${s.details.signer_metadata_error}", ui.StyleId.none())
+                        }
                         if s.details.signature_status != 1u32 {
                             v.text("signature-code", "WinVerifyTrust status: ${s.details.signature_error}", ui.StyleId.none())
                         }
@@ -285,7 +324,7 @@ fn draw_rules(mut v: ui.View<Msg>) {
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.2.4-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("version", "Version 0.2.5-dev · one free edition for everyone", ui.StyleId.none())
         v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
         v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
@@ -296,7 +335,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.2.4-dev", ui.StyleId.none())
+            v.text("version", "0.2.5-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>
