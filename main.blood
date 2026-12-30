@@ -7,7 +7,7 @@ struct ProcessRecord {
     parent_pid: u32,
     thread_count: u32,
     base_priority: i32,
-    image_name: [u16; 80],
+    image_name: [u16; 260],
 }
 
 struct ProcessInventory {
@@ -63,7 +63,7 @@ fn collect_processes() -> ProcessInventory needs { WinProbe } {
 
 fn process_name(row: ProcessRecord) -> str {
     let length: u64 = 0u64
-    while length < 80u64 && row.image_name[length] != 0u16 { length += 1u64 }
+    while length < 260u64 && row.image_name[length] != 0u16 { length += 1u64 }
     std.utf16.utf16_to_utf8_lossy(row.image_name[0..length])
 }
 
@@ -72,7 +72,7 @@ fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> Pro
         let row: ProcessRecord = rows[i]
         if row.pid == pid {
             let name_length: u64 = 0u64
-            while name_length < 80u64 && row.image_name[name_length] != 0u16 { name_length += 1u64 }
+            while name_length < 260u64 && row.image_name[name_length] != 0u16 { name_length += 1u64 }
             let path: Vec<u16> = Vec.with_capacity(PROCESS_PATH_CAPACITY)
             for _j in 0u64..PROCESS_PATH_CAPACITY { path.push(0u16) }
             let created: u64 = 0u64
