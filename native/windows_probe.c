@@ -215,8 +215,10 @@ static void ai_emit_process_event(
  * same instance because the available evidence cannot prove PID reuse. */
 uint32_t ai_process_diff(
     const ai_process_record *previous,
+    size_t previous_capacity,
     size_t previous_count,
     const ai_process_record *current,
+    size_t current_capacity,
     size_t current_count,
     ai_process_event *events,
     size_t event_capacity,
@@ -226,7 +228,9 @@ uint32_t ai_process_diff(
         return UINT32_MAX;
     }
     *events_dropped = 0u;
-    if (previous_count > AI_PROCESS_MAX_ROWS || current_count > AI_PROCESS_MAX_ROWS
+    if (previous_capacity > AI_PROCESS_MAX_ROWS || current_capacity > AI_PROCESS_MAX_ROWS
+        || previous_count > previous_capacity || current_count > current_capacity
+        || previous_count > AI_PROCESS_MAX_ROWS || current_count > AI_PROCESS_MAX_ROWS
         || (previous_count > 0u && previous == NULL)
         || (current_count > 0u && current == NULL)
         || event_capacity > AI_PROCESS_EVENT_MAX

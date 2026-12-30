@@ -532,7 +532,7 @@ static void test_process_diff(void) {
     set_diff_record(&current[1], 10u, 1u, 300u, "app.exe");
     set_diff_record(&current[2], 30u, 10u, 400u, "new.exe");
 
-    uint32_t count = ai_process_diff(previous, 2u, current, 3u, events, AI_PROCESS_EVENT_MAX, &dropped);
+    uint32_t count = ai_process_diff(previous, 2u, 2u, current, 3u, 3u, events, AI_PROCESS_EVENT_MAX, &dropped);
     assert(count == 3u && dropped == 0u);
     assert(events[0].type == AI_PROCESS_EVENT_EXITED && events[0].pid == 10u);
     assert(events[0].creation_time_100ns == 100u && event_name_is(&events[0], "app.exe"));
@@ -544,9 +544,9 @@ static void test_process_diff(void) {
     assert(event_time_is(&events[1], "2026-12-31 22:10:05 UTC"));
 
     reset();
-    assert(ai_process_diff(NULL, 0u, current, 3u, events, AI_PROCESS_EVENT_MAX, &dropped) == 3u);
+    assert(ai_process_diff(NULL, 0u, 0u, current, 3u, 3u, events, AI_PROCESS_EVENT_MAX, &dropped) == 3u);
     assert(events[0].type == AI_PROCESS_EVENT_STARTED && events[2].pid == 30u);
-    assert(ai_process_diff(previous, 2u, NULL, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == 2u);
+    assert(ai_process_diff(previous, 2u, 2u, NULL, 0u, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == 2u);
     assert(events[0].type == AI_PROCESS_EVENT_EXITED && events[1].type == AI_PROCESS_EVENT_EXITED);
 
     reset();
@@ -554,7 +554,7 @@ static void test_process_diff(void) {
     ai_process_record same_pid_current;
     set_diff_record(&same_pid_previous, 42u, 1u, 0u, "same.exe");
     set_diff_record(&same_pid_current, 42u, 1u, 0u, "same.exe");
-    assert(ai_process_diff(&same_pid_previous, 1u, &same_pid_current, 1u,
+    assert(ai_process_diff(&same_pid_previous, 1u, 1u, &same_pid_current, 1u, 1u,
         events, AI_PROCESS_EVENT_MAX, &dropped) == 0u);
     set_diff_record(&same_pid_current, 42u, 1u, 0u, "renamed.exe");
     count = ai_process_diff(&same_pid_previous, 1u, &same_pid_current, 1u,
@@ -566,7 +566,7 @@ static void test_process_diff(void) {
     reset();
     ai_process_record pid_zero;
     set_diff_record(&pid_zero, 0u, 4u, 1u, "System Idle Process");
-    assert(ai_process_diff(NULL, 0u, &pid_zero, 1u, events, AI_PROCESS_EVENT_MAX, &dropped) == 1u);
+    assert(ai_process_diff(NULL, 0u, 0u, &pid_zero, 1u, 1u, events, AI_PROCESS_EVENT_MAX, &dropped) == 1u);
     assert(events[0].pid == 0u && events[0].type == AI_PROCESS_EVENT_STARTED);
 
     reset();
@@ -580,25 +580,26 @@ static void test_process_diff(void) {
         events, AI_PROCESS_EVENT_MAX, &dropped) == 2u);
 
     reset();
-    count = ai_process_diff(previous, 2u, current, 3u, events, 1u, &dropped);
+    count = ai_process_diff(previous, 2u, 2u, current, 3u, 3u, events, 1u, &dropped);
     assert(count == 1u && dropped == 2u);
     assert(events[0].type == AI_PROCESS_EVENT_EXITED);
 
     reset();
     g_event_time_conversion_fail = 1;
-    count = ai_process_diff(NULL, 0u, current, 1u, events, AI_PROCESS_EVENT_MAX, &dropped);
+    count = ai_process_diff(NULL, 0u, 0u, current, 1u, 1u, events, AI_PROCESS_EVENT_MAX, &dropped);
     assert(count == 1u && events[0].detected_at_utc[0] == 0u);
 
     reset();
     ai_process_record duplicate[2];
     set_diff_record(&duplicate[0], 3u, 1u, 1u, "one.exe");
     set_diff_record(&duplicate[1], 3u, 1u, 2u, "two.exe");
-    assert(ai_process_diff(NULL, 0u, duplicate, 2u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
-    assert(ai_process_diff(duplicate, 2u, NULL, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
-    assert(ai_process_diff(NULL, 1u, NULL, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
-    assert(ai_process_diff(NULL, 0u, NULL, 0u, NULL, 1u, &dropped) == UINT32_MAX);
-    assert(ai_process_diff(NULL, 0u, NULL, 0u, events, AI_PROCESS_EVENT_MAX + 1u, &dropped) == UINT32_MAX);
-    assert(ai_process_diff(NULL, 0u, NULL, 0u, events, 0u, NULL) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 0u, 0u, duplicate, 2u, 2u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(duplicate, 2u, 2u, NULL, 0u, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 0u, 1u, NULL, 0u, 0u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 0u, 0u, NULL, 0u, 0u, NULL, 1u, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 0u, 0u, NULL, 0u, 0u, events, AI_PROCESS_EVENT_MAX + 1u, &dropped) == UINT32_MAX);
+    assert(ai_process_diff(NULL, 0u, 0u, NULL, 0u, 0u, events, 0u, NULL) == UINT32_MAX);
+    assert(ai_process_diff(previous, 1u, 2u, current, 3u, 3u, events, AI_PROCESS_EVENT_MAX, &dropped) == UINT32_MAX);
 }
 
 static void test_process_inspect(void) {

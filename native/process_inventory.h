@@ -47,8 +47,10 @@ typedef struct ai_process_event {
 uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity);
 uint32_t ai_process_diff(
     const ai_process_record *previous,
+    size_t previous_capacity,
     size_t previous_count,
     const ai_process_record *current,
+    size_t current_capacity,
     size_t current_count,
     ai_process_event *events,
     size_t event_capacity,
