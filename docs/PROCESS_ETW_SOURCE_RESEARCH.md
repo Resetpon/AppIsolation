@@ -94,10 +94,11 @@ A passing one-shot result proves only that this account could subscribe and obse
 
 ## Go/no-go sequence
 
-1. Add a privilege probe and source status reporting without changing privileges.
-2. Prototype WMI subscription under a standard user and measure its coverage.
-3. Separately prototype the documented ETW provider only for already-authorized users.
-4. Validate event payload versions, child PID extraction, timestamp context, Process Start Key semantics and provider-loss reporting on Windows 11.
-5. Enable any collector only after bounded queue, worker shutdown, standard-user behavior and load tests pass.
+1. [x] Add a privilege probe and source status reporting without changing privileges.
+2. [x] Add a repeatable PowerShell WMI subscription diagnostic with exact-PID event checks.
+3. [ ] Run the diagnostic from a non-elevated Windows 11 standard-user account and retain the JSON result.
+4. [ ] Separately prototype the documented ETW provider only for already-authorized users.
+5. [ ] Validate event payload versions, child PID extraction, timestamp context, Process Start Key semantics and provider-loss reporting on Windows 11.
+6. [ ] Enable any collector only after bounded queue, worker shutdown, standard-user behavior and load tests pass.
 
 No collector should be advertised as implemented until it passes real Windows 11 integration tests.
