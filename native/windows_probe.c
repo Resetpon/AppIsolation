@@ -182,8 +182,9 @@ static void ai_format_event_detection_time(const FILETIME *time_value, uint16_t 
 }
 
 uint32_t ai_format_utc_filetime(uint64_t utc_filetime_100ns, uint16_t output[25]) {
-    if (output == NULL || utc_filetime_100ns == 0u) return 1u;
+    if (output == NULL) return 1u;
     ZeroMemory(output, 25u * sizeof(output[0]));
+    if (utc_filetime_100ns == 0u) return 1u;
     FILETIME file_time;
     file_time.dwLowDateTime = (DWORD)(utc_filetime_100ns & 0xFFFFFFFFu);
     file_time.dwHighDateTime = (DWORD)(utc_filetime_100ns >> 32u);
