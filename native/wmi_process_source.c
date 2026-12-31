@@ -195,7 +195,13 @@ static HRESULT ai_wmi_subscribe(
     );
     SysFreeString(query);
     SysFreeString(language);
-    if (FAILED(result)) return result;
+    if (FAILED(result)) {
+        if (*enumerator_out != NULL) {
+            IEnumWbemClassObject_Release(*enumerator_out);
+            *enumerator_out = NULL;
+        }
+        return result;
+    }
     if (*enumerator_out == NULL) return E_UNEXPECTED;
 
     result = ai_wmi_set_proxy_security((IUnknown *)*enumerator_out);
@@ -469,7 +475,7 @@ static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
             context, stop_enumerator, AI_EVENT_PROCESS_STOP
         );
         if (FAILED(result)) {
-            ai_wmi_source_store_failure(context, result, AI_SOURCE_DEGRADED);
+            ai_wmi_source_store_failure(context, result, AI_SOURCE_FAILED);
             break;
         }
     }
