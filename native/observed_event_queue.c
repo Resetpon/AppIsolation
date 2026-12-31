@@ -113,7 +113,8 @@ ai_event_queue_status ai_observed_event_validate(
     }
 
     if (ai_event_is_process_kind(event->kind)) {
-        return expected_source == AI_EVENT_SOURCE_PROCESS_ETW
+        return (expected_source == AI_EVENT_SOURCE_PROCESS_ETW
+                || expected_source == AI_EVENT_SOURCE_PROCESS_SNAPSHOT)
             && event->payload_type == AI_EVENT_PAYLOAD_NONE && payload_length == 0u
             ? AI_EVENT_QUEUE_OK : AI_EVENT_QUEUE_INVALID_EVENT;
     }
