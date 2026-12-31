@@ -159,6 +159,12 @@ static void ai_wmi_source_mark_degraded(
     atomic_store_explicit(&context->state, AI_SOURCE_DEGRADED, memory_order_release);
 }
 
+static int ai_wmi_stop_requested(
+    const ai_wmi_process_source_context *context
+) {
+    return WaitForSingleObject(context->stop_event, 0u) == WAIT_OBJECT_0;
+}
+
 static HRESULT ai_wmi_set_proxy_security(IUnknown *proxy) {
     return CoSetProxyBlanket(
         proxy,
@@ -418,6 +424,7 @@ static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
         ai_wmi_source_store_failure(context, result, AI_SOURCE_FAILED);
         return 1u;
     }
+    if (ai_wmi_stop_requested(context)) goto cleanup;
 
     IWbemLocator *locator = NULL;
     IWbemServices *services = NULL;
@@ -432,6 +439,7 @@ static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
         (void **)&locator
     );
     if (FAILED(result)) goto failed;
+    if (ai_wmi_stop_requested(context)) goto cleanup;
 
     BSTR namespace_name = SysAllocString(L"ROOT\\CIMV2");
     if (namespace_name == NULL) {
@@ -449,6 +457,7 @@ static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
     );
     SysFreeString(namespace_name);
     if (FAILED(result)) goto failed;
+    if (ai_wmi_stop_requested(context)) goto cleanup;
     if (services == NULL) {
         result = E_UNEXPECTED;
         goto failed;
@@ -456,6 +465,7 @@ static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
 
     result = ai_wmi_set_proxy_security((IUnknown *)services);
     if (FAILED(result)) goto failed;
+    if (ai_wmi_stop_requested(context)) goto cleanup;
 
     result = ai_wmi_subscribe(
         services,
@@ -463,6 +473,7 @@ static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
         &start_enumerator
     );
     if (FAILED(result)) goto failed;
+    if (ai_wmi_stop_requested(context)) goto cleanup;
 
     result = ai_wmi_subscribe(
         services,
@@ -470,6 +481,7 @@ static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
         &stop_enumerator
     );
     if (FAILED(result)) goto failed;
+    if (ai_wmi_stop_requested(context)) goto cleanup;
 
     atomic_store_explicit(&context->state, AI_SOURCE_RUNNING, memory_order_release);
 
