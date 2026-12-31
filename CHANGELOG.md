@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Experimental opt-in WMI process source
+
+- Add a dedicated COM MTA worker subscribing to `Win32_ProcessStartTrace` and `Win32_ProcessStopTrace` via semisynchronous WQL queries and finite 50-ms `Next` waits.
+- Add a separate `PROCESS_WMI` source/session and bounded SPSC queue; validate queue identity before starting the worker.
+- Normalize provider `TIME_CREATED`, PID, optional parent PID and stop exit status into best-effort process events. Do not treat provider event time as process creation time; do not collect ProcessName or CommandLine.
+- Track event count, malformed records, queue drops, queue status, Win32 errors and HRESULT. Queue-full/malformed records degrade the source rather than blocking the worker.
+- Add explicit Activity Start/Stop, source state/counters, a separate WMI event timeline and final queue drain after the COM worker is joined.
+- Add portable WMI normalizer tests and compile the worker in the Windows target. Non-elevated Windows 11 permissions, event completeness, loss under churn and runtime shutdown remain unverified.
+
 ## Unreleased — Normalized manual process-snapshot transfer\n\n- Add a distinct `PROCESS_SNAPSHOT` source so manually inferred process deltas are never labelled as ETW.\n- Capture numeric UTC FILETIME and QPC timestamps alongside the existing formatted detection-time string in the process-diff ABI.\n- Convert successful process-start/exit snapshot deltas to normalized version-1 headers in Blood, transfer them through the C-owned queue, drain in batches of at most 256 and retain a separate bounded normalized-event history.
 - Leave `source_event_id` at zero for manual snapshot deltas because there is no provider-generated event identifier; retain the local monotonic `source_sequence` for ordering.\n- Keep the existing process-specific Activity history for image names and human-readable timestamps; expose normalized transfer totals and bridge errors separately.\n- Add source validation and correlation coverage for the manual snapshot source.\n\n## Unreleased — Opaque Blood/native event pipeline bridge
 
