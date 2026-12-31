@@ -82,7 +82,7 @@ An experimental WMI process-start/stop worker is now implemented as an opt-in so
 
 ## Reproducible standard-user WMI probe
 
-A one-shot Windows PowerShell 5.1 diagnostic is available at `scripts/probe-wmi-process-events.ps1`. The app also contains an opt-in WMI COM worker with separate start/stop subscriptions, a bounded `PROCESS_WMI` queue, best-effort PID attribution, counters and joined shutdown. The worker deliberately does not capture ProcessName or CommandLine. Its code compiles in Windows CI and the pure-C normalizer is unit-tested, but it has not yet been exercised on an actual non-elevated Windows 11 machine. Run the independent diagnostic at:
+A one-shot Windows PowerShell 5.1 diagnostic is available at `scripts/probe-wmi-process-events.ps1`. The app also contains an opt-in WMI COM worker with separate start/stop subscriptions, a bounded `PROCESS_WMI` queue, best-effort PID attribution, counters and joined shutdown. The worker deliberately does not capture ProcessName or CommandLine. Its code compiles in Windows CI and the pure-C normalizer is unit-tested. A native smoke harness is available at `scripts/test-wmi-process-source.ps1`; it builds the actual WMI worker, starts it, launches a short-lived child and verifies start/stop notifications for that PID. CI compiles but does not execute this harness. Run both diagnostics from a real non-elevated Windows 11 session; neither runtime check has yet been performed in this development environment. The independent PowerShell diagnostic command is:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\probe-wmi-process-events.ps1
@@ -98,9 +98,10 @@ A passing one-shot result proves only that this account could subscribe and obse
 2. [x] Add a repeatable PowerShell WMI subscription diagnostic with exact-PID event checks.
 3. [ ] Run the diagnostic from a non-elevated Windows 11 standard-user account and retain the JSON result.
 4. [x] Implement an opt-in WMI COM worker and bounded process event queue; compile it in Windows CI.
-5. [ ] Run the worker from a non-elevated Windows 11 account and test rapid churn, queue drops, cancellation, stop timeout and restart.
-6. [ ] Separately prototype the documented ETW provider only for already-authorized users.
-7. [ ] Validate ETW event payload versions, child PID extraction, timestamp context, Process Start Key semantics and provider-loss reporting on Windows 11.
-8. [ ] Enable any collector as a supported feature only after bounded queue, worker shutdown, standard-user behavior and load tests pass.
+5. [x] Add a native child-process smoke harness and non-elevated PowerShell runner; compile the harness in Windows CI.
+6. [ ] Run the native smoke harness from a non-elevated Windows 11 account and retain the JSON result; then test rapid churn, queue drops, cancellation, stop timeout and restart.
+7. [ ] Separately prototype the documented ETW provider only for already-authorized users.
+8. [ ] Validate ETW event payload versions, child PID extraction, timestamp context, Process Start Key semantics and provider-loss reporting on Windows 11.
+9. [ ] Enable any collector as a supported feature only after bounded queue, worker shutdown, standard-user behavior and load tests pass.
 
 No collector should be advertised as implemented until it passes real Windows 11 integration tests.
