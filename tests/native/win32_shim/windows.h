@@ -47,6 +47,17 @@ typedef struct _SYSTEMTIME {
 #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
 #define ZeroMemory(Destination,Length) memset((Destination),0,(Length))
 #define AF_INET 2u
+#define SECURITY_MAX_SID_SIZE 68u
+typedef void *PSID;
+typedef BOOL *PBOOL;
+typedef uint32_t WELL_KNOWN_SID_TYPE;
+#define WinLocalSystemSid 22u
+#define WinLocalServiceSid 23u
+#define WinNetworkServiceSid 24u
+#define WinBuiltinAdministratorsSid 26u
+#define WinBuiltinPerfLoggingUsersSid 58u
+BOOL CreateWellKnownSid(WELL_KNOWN_SID_TYPE sid_type, PSID domain_sid, PSID sid, DWORD *sid_size);
+BOOL CheckTokenMembership(HANDLE token, PSID sid, PBOOL is_member);
 void SetLastError(DWORD error);
 DWORD GetLastError(void);
 HMODULE LoadLibraryW(const WCHAR *name);
