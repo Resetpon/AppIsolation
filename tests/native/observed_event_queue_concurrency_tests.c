@@ -45,13 +45,7 @@ static void *producer_main(void *opaque) {
             const ai_event_queue_status status = ai_event_pipeline_push(
                 context->handle, &event, NULL, 0u
             );
-            if (status == AI_EVENT_QUEUE_OK) {
-                if (event_count != 1u || payload_bytes != 0u) {
-                    atomic_store_explicit(&context->failed, true, memory_order_release);
-                    return NULL;
-                }
-                break;
-            }
+            if (status == AI_EVENT_QUEUE_OK) break;
             if (status != AI_EVENT_QUEUE_FULL) {
                 atomic_store_explicit(&context->failed, true, memory_order_release);
                 return NULL;
@@ -67,14 +61,19 @@ static void *consumer_main(void *opaque) {
     stress_context *context = (stress_context *)opaque;
     for (uint64_t expected = 1u; expected <= STRESS_EVENTS; ++expected) {
         ai_observed_event event;
-        size_t payload_length = 0u;
         for (;;) {
             size_t event_count = 0u;
             size_t payload_bytes = 0u;
             const ai_event_queue_status status = ai_event_pipeline_pop_batch(
                 context->handle, &event, 1u, NULL, 0u, &event_count, &payload_bytes
             );
-            if (status == AI_EVENT_QUEUE_OK) break;
+            if (status == AI_EVENT_QUEUE_OK) {
+                if (event_count != 1u || payload_bytes != 0u) {
+                    atomic_store_explicit(&context->failed, true, memory_order_release);
+                    return NULL;
+                }
+                break;
+            }
             if (status != AI_EVENT_QUEUE_EMPTY) {
                 atomic_store_explicit(&context->failed, true, memory_order_release);
                 return NULL;
@@ -92,7 +91,7 @@ static void *consumer_main(void *opaque) {
             }
             (void)sched_yield();
         }
-        if (payload_length != 0u || event.source_sequence != expected
+        if (event.source_sequence != expected
             || event.pid != 4242u
             || event.process_creation_time_100ns != 123456789u) {
             atomic_store_explicit(&context->failed, true, memory_order_release);
