@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Bounded event queue foundation
+
+- Add a versioned, fixed-width, pointer-free native observation header for process, file, registry and network event kinds.
+- Validate source/session identity, monotonically increasing per-session sequence numbers, typed payloads, UTF-16LE paths and network endpoint payloads before enqueue.
+- Add a caller-allocated, allocation-free SPSC ring queue bounded to 4,096 records, 8 MiB of retained bytes and 64 KiB per-event payload.
+- Drop newest records on capacity exhaustion and expose queued counts/bytes, dropped/invalid/duplicate-sequence counters and high-water marks.
+- Add portable C regression coverage for payload validation, count/byte limits, ring wraparound, buffer-too-small retry and source/session mismatch.
+- Keep the queue isolated from the running app: no ETW adapters, Blood bridge, Activity integration, or policy enforcement is added in this change.
+
 ## 0.3.2-dev — Durable local settings and recovery
 
 - Persist global policy defaults and up to 128 application profiles under the current user's local application-data directory.
