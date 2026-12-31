@@ -157,6 +157,22 @@ static void test_payload_batch_retry_through_bridge(void) {
     assert(ai_event_pipeline_destroy(handle) == AI_EVENT_PIPELINE_OK);
 }
 
+static void test_queue_identity_query(void) {
+    uint32_t create_status = 0u;
+    const uint64_t handle = ai_event_pipeline_create(
+        AI_EVENT_SOURCE_PROCESS_WMI, TEST_SESSION + 20u, 8u, 1024u, &create_status
+    );
+    assert(handle != 0u && create_status == AI_EVENT_PIPELINE_OK);
+    uint32_t source = 0u;
+    uint64_t session_id = 0u;
+    assert(ai_event_pipeline_get_identity(handle, &source, &session_id) == AI_EVENT_PIPELINE_OK);
+    assert(source == AI_EVENT_SOURCE_PROCESS_WMI);
+    assert(session_id == TEST_SESSION + 20u);
+    assert(ai_event_pipeline_destroy(handle) == AI_EVENT_PIPELINE_OK);
+    assert(ai_event_pipeline_get_identity(handle, &source, &session_id) == AI_EVENT_PIPELINE_INVALID_HANDLE);
+    assert(source == 0u && session_id == 0u);
+}
+
 static void test_context_limit_and_capacity_recovery(void) {
     uint64_t handles[AI_EVENT_PIPELINE_MAX_CONTEXTS];
     uint32_t status = 0u;
@@ -182,6 +198,7 @@ int main(void) {
     test_invalid_create_and_handle();
     test_round_trip_and_metrics();
     test_payload_batch_retry_through_bridge();
+    test_queue_identity_query();
     test_context_limit_and_capacity_recovery();
     puts("Observed-event pipeline bridge tests passed.");
     return 0;
