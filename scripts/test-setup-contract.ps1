@@ -35,8 +35,14 @@ $checks = @(
     @{ Name = 'Uses the Community C++ workload ID for existing Visual Studio IDE editions'; Passed = ($setup.Contains('Microsoft.VisualStudio.Workload.NativeDesktop') -and $setup.Contains('Microsoft.VisualStudio.Product.BuildTools')) }
     @{ Name = 'Selects the standalone Build Tools workload ID only for the Build Tools product'; Passed = ($setup.Contains('$vsProductId -eq ''Microsoft.VisualStudio.Product.BuildTools''') -and $setup.Contains('$vcWorkloadId = ''Microsoft.VisualStudio.Workload.VCTools''') -and $setup.Contains('$vcWorkloadId = ''Microsoft.VisualStudio.Workload.NativeDesktop''')) }
     @{ Name = 'Verifies the same product-specific C++ workload after modification'; Passed = ($setup.Contains('-requires $vcWorkloadId -property installationPath') -and $setup.Contains('required C++ workload')) }
-    @{ Name = 'Does not pass unsupported --wait to Visual Studio Installer setup.exe'; Passed = ($setup -notmatch "(?m)^\s*'--wait'\s*,?\s*$") }
-    @{ Name = 'Runs Visual Studio Installer modify synchronously and checks its exit code'; Passed = ($setup.Contains('& $setupExe @vsArguments') -and $setup.Contains('Visual Studio Installer failed with exit code')) }
+    @{ Name = 'Uses the official Visual Studio 2022 bootstrapper for product modifications'; Passed = ($setup.Contains('https://aka.ms/vs/17/release/vs_$edition.exe') -and $setup.Contains('Invoke-VisualStudioModify')) }
+    @{ Name = 'Uses the product-matched Community, Professional, Enterprise or Build Tools bootstrapper'; Passed = ($setup.Contains("'Microsoft.VisualStudio.Product.Community' { 'community' }") -and $setup.Contains("'Microsoft.VisualStudio.Product.Professional' { 'professional' }") -and $setup.Contains("'Microsoft.VisualStudio.Product.Enterprise' { 'enterprise' }") -and $setup.Contains("'Microsoft.VisualStudio.Product.BuildTools' { 'buildtools' }")) }
+    @{ Name = 'Verifies the downloaded bootstrapper Authenticode signature and Microsoft signer'; Passed = ($setup.Contains('Get-AuthenticodeSignature') -and $setup.Contains("SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation'")) }
+    @{ Name = 'Uses the Visual Studio 2022 Release channel for modifications'; Passed = $setup.Contains("'--channelId', 'VisualStudio.17.Release'") }
+    @{ Name = 'Passes --wait to the bootstrapper and checks its completion exit code'; Passed = ($setup.Contains("'--includeRecommended', '--quiet', '--norestart', '--wait'") -and $setup.Contains('& $bootstrapperPath @arguments') -and $setup.Contains('Visual Studio 2022 bootstrapper failed with exit code')) }
+    @{ Name = 'Does not invoke setup.exe directly for Visual Studio modifications'; Passed = (-not $setup.Contains('$setupExe')) }
+    @{ Name = 'Uses the same waited bootstrapper helper for C++ workload and SDK additions'; Passed = (($setup.Split('Invoke-VisualStudioModify').Count - 1) -ge 3) }
+
     @{ Name = 'Installs Windows 11 SDK 26100'; Passed = $setup.Contains('Microsoft.VisualStudio.Component.Windows11SDK.26100') }
     @{ Name = 'Checks the MSVC x64 compiler and SDK libraries'; Passed = ($setup.Contains('Hostx64') -and $setup.Contains('libucrt.lib') -and $setup.Contains('Kernel32.Lib')) }
     @{ Name = 'Preserves the current PowerShell PATH'; Passed = ($setup.Contains('$env:Path -split') -and $setup.Contains('HashSet[string]')) }
