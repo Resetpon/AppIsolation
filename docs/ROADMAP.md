@@ -47,7 +47,8 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Add a full Windows 11 x64 toolchain setup/build script with Windows 11 SDK 26100 and MSVC x64 validation, plus a redacted diagnostic support bundle.
 - [x] Add Windows setup-contract regression checks for the pinned toolchain, installer requirements, fail-fast build, safe existing-repository updates, double-click launcher and diagnostic redaction.
 - [x] Show source-loss and late-provider-time flags in the bounded WMI Activity timeline.
-- [ ] Execute and verify WMI process start/stop notifications under a standard Windows 11 standard-user account; test rapid process churn, loss and retryable shutdown.
+- [x] Execute the non-elevated WMI diagnostics and record subscription Access Denied on one Windows 11 account.
+- [ ] Verify WMI event delivery, rapid process churn, loss and retryable shutdown on an account where subscription is authorized.
 - [x] Add an opaque C-owned event-pipeline handle API, matching Blood FFI declarations and a 200,000-record concurrent bridge stress test without exposing native atomic/pointer internals.
 - [x] Connect the Blood Activity flow to bounded native batch transfer for manual process-snapshot deltas (no variable payload); keep the original display history alongside the normalized records.
 - [ ] Add opt-in ETW process lifecycle adapter only for already-authorized tokens, with snapshot reconciliation.
