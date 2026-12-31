@@ -39,7 +39,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Add an Ubuntu pthread SPSC stress test covering 200,000 records and concurrent metrics reads.
 - [x] Add conservative process-instance correlation against a bounded snapshot, including PID-reuse rejection, event-header validation and explicit best-effort attribution.
 - [x] Document ETW session permissions, the NT Kernel Logger restriction and a WMI alternative for non-elevated users.
-- [ ] Implement source privilege diagnostics without elevation or local group/policy changes.
+- [x] Add read-only current-token membership diagnostics for Administrators, Performance Log Users and service identities; no elevation or group changes.
 - [ ] Verify WMI process start/stop notifications under a standard Windows 11 user account.
 - [ ] Add normalized-event batch transfer into Blood.
 - [ ] Add opt-in ETW process lifecycle adapter only for already-authorized tokens, with snapshot reconciliation.
@@ -47,7 +47,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [ ] Add per-source lifecycle diagnostics and bounded Activity timeline.
 - [ ] Connect validated observations to policy dry-run only.
 
-The native queue, batch ABI and single-snapshot correlation helper are tested low-level prototypes only. They are compiled into the Windows target but are not called by the Blood UI. There are no ETW/WMI source adapters, and current application monitoring is unchanged. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md) and [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md).
+The native queue, batch ABI and single-snapshot correlation helper are tested low-level prototypes only. The ETW token-membership diagnostic is read-only and reports eligibility hints; it does not start a session. These foundations are compiled into the Windows target, but there are no ETW/WMI source adapters and current application monitoring is unchanged. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md) and [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md).
 
 ## 0.3.x — Rules and user decisions
 
