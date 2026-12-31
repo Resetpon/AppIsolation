@@ -35,6 +35,8 @@ typedef struct ai_process_event {
     uint64_t creation_time_100ns;
     uint16_t image_name[AI_PROCESS_IMAGE_NAME_UNITS];
     uint16_t detected_at_utc[25];
+    uint64_t detected_at_utc_100ns;
+    uint64_t detected_qpc;
 } ai_process_event;
 
 #define AI_INSPECT_OK 0u
