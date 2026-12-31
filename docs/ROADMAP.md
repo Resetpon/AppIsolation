@@ -32,14 +32,16 @@ A milestone is complete only when implementation, automated tests, Windows valid
 ### Event collection architecture
 
 - [x] Document normalized event contract, source lifecycle, process-instance correlation, bounded ingestion, loss reporting, privacy limits and staged rollout.
-- [ ] Implement pure normalized-event validation and process-instance correlation.
-- [ ] Implement bounded native ingress queue and batch ABI with portable tests.
+- [x] Add a versioned, pointer-free native event header and typed validation for process, file, registry and network event payloads.
+- [x] Add a caller-allocated SPSC ring queue bounded by 4,096 records and 8 MiB, with per-source/session sequence checks and drop/high-water counters.
+- [x] Add portable C tests for event validation, UTF-16 path handling, network payloads, byte/count bounds, wraparound and retry after a too-small pop buffer.
+- [ ] Add process-instance correlation and normalized-event batch transfer into Blood.
 - [ ] Add opt-in ETW process lifecycle adapter and snapshot reconciliation.
 - [ ] Add independent file and registry ETW prototypes with explicit coverage limitations.
-- [ ] Add per-source diagnostics and bounded Activity timeline.
+- [ ] Add per-source lifecycle diagnostics and bounded Activity timeline.
 - [ ] Connect validated observations to policy dry-run only.
 
-See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md). The checked design item is documentation only; no real-time collector or normalized event pipeline is implemented yet.
+The native queue is a tested low-level prototype only. It is not linked into the Blood UI, has no ETW source adapters and does not change current application monitoring. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md).
 
 ## 0.3.x — Rules and user decisions
 
