@@ -6,7 +6,8 @@
 - Keep C11 atomics, queue pointers and allocations inside the native layer; expose only a 64-bit process-local token and fixed-layout event/metrics buffers to Blood.
 - Cap active contexts at four, reject stale handles, require lock-free handle lookup atomics and require producer/consumer shutdown before destroy.
 - Add Blood `@repr(C)` declarations and FFI symbol declarations; the UI does not call the bridge yet.
-- Add portable bridge tests for create/round-trip/batch-pop/metrics/context limits/stale handles and queue-metrics ABI size.
+- Add portable bridge tests for create/round-trip/batch-pop/metrics/context limits/stale handles, invalid source values, UTF-16 payload retry and queue-metrics ABI size.
+- Move the 200,000-record pthread stress test through the opaque handle API to exercise concurrent push, batch-pop and metrics lookup via the public bridge.
 
 ## Unreleased — WMI process notification feasibility probe
 - Add an Activity-page source-coverage matrix that explicitly distinguishes working manual snapshots, a manual WMI diagnostic and event providers that are not connected.
