@@ -1,24 +1,86 @@
 # Changelog
 
+## 0.2.6-dev — Snapshot-derived process activity history
+
+- Add a bounded native process snapshot comparator that infers starts, exits and PID-reuse exit/start pairs across two successful snapshots.
+- Use process creation FILETIME when available and executable-basename consistency as secondary evidence; avoid claiming an identity change when timestamps are unavailable and the basename is unchanged.
+- Stamp detected events with UTC comparison time, explicitly not the exact process start or exit time.
+- Add a 512-record in-memory Activity history in Blood and retain the previous successful snapshot after a failed refresh.
+- Bound native event output to 1,024 records per comparison and expose truncation counts.
+- Add portable tests for starts, exits, PID reuse, PID zero, fallback limitations, duplicate IDs, truncation and timestamp-format failures.
+- Document that this is manual snapshot-delta analysis, not real-time ETW, and misses processes that start and exit between refreshes.
+
+## 0.2.5-dev — Authenticode signer metadata
+
+- Dynamically resolve WinTrust provider helper APIs after a successful local Authenticode trust result.
+- Display the signing certificate subject and issuer display names and the certificate SHA-256 thumbprint.
+- Display a UTC signing timestamp only when WinTrust exposes a timestamp countersigner; never substitute inspection time.
+- Keep signer metadata best-effort and separate from the independent signature trust result; preserve partial/unavailable states and errors.
+- Link Crypt32 for certificate name and certificate-property APIs.
+- Add API-shim coverage for signer metadata, thumbprint encoding, timestamp formatting and missing/partial provider data.
+- Document that WTHelper APIs have no import library and may change; catalog signatures remain future work.
+
+## 0.2.4-dev — Per-process IPv4 TCP ownership counts
+
+- Add an IPv4 owner-PID TCP-table query that maps ESTABLISHED connection counts to retained process rows.
+- Keep an overall established-connection total, including connections owned by processes outside the displayed 512-row set.
+- Bound TCP-table allocation to 32 MiB and validate the actual byte count returned by IP Helper, rejecting truncated or malformed tables; report query/allocation errors without failing process enumeration.
+- Replace repeated linear PID scans with a fixed 1,024-bucket lookup table for bounded, predictable aggregation.
+- Refresh network counts alongside the manual process snapshot and show them per application in the Blood UI.
+- Document that process and TCP table queries are not atomic and can briefly disagree during process churn or PID reuse.
+- Add portable tests for PID mapping, hash collisions, overall totals, absent PIDs and query/allocation failures.
+- This is IPv4 ESTABLISHED TCP inventory only; it does not inspect UDP, IPv6, packet contents or connection history.
+
+## 0.2.3-dev — File hash and Authenticode trust inspection
+
+- Add an on-demand SHA-256 file inspection module using Windows CNG BCrypt and bounded 64 KiB reads.
+- Evaluate Authenticode trust through WinVerifyTrust using the same open file handle used for hashing.
+- Distinguish trusted, unsigned and not-trusted/unverifiable signature results and preserve the raw WinTrust status.
+- Disable online certificate retrieval and revocation checking; show this limitation in the UI and security model.
+- Extend the Blood Process Inspector with file size, SHA-256, signature state and low-level error details.
+- Count hashed bytes and reject a result when the file size changes during reading; explicitly rewind the same handle before WinTrust verification.
+- Add portable API-shim tests for chunking, file-size changes, seek failure, result mapping and cleanup. These do not replace Windows CNG/trust-store validation.
+- Keep publisher-name and certificate-detail extraction as follow-up work.
+
 ## 0.1.0-dev — Initial development snapshot
 
 - Added Blood package and native UI dashboard shell.
-- Added read-only Win32 process count probe.
-- Added read-only established IPv4 TCP connection count probe.
+- Added read-only Win32 process count and established IPv4 TCP count.
 - Added deterministic policy evaluator and unit tests.
-- Added Windows build script, GitHub Actions workflow and project governance documents.
-
-This is not a protective release. No application isolation or enforcement is implemented.
+- Added Windows build script, GitHub Actions and project governance documents.
 
 ## 0.1.1-dev — UI navigation and native bridge tests
 
-- Added an in-app About / License page with GPL-3.0-or-later, copyright and warranty notices.
-- Process enumeration now distinguishes normal Toolhelp completion from unexpected errors.
-- Policy preview now models file writes, registry writes, network connections and child-process starts independently.
-- Added Overview, Applications, Activity, Rules and About/License navigation to the Blood UI.
-- Made each unimplemented module clearly disclose what data is not collected yet.
+- Added About / License page, Overview, Applications, Activity and Rules navigation.
+- Added explicit unimplemented-feature disclosures.
 - Added portable C tests for Win32 process/TCP probe success and error paths.
-- Split CI into portable native tests and a Windows Blood build job.
-- Added feature-request template, code of conduct and testing strategy.
+- Split CI into portable native tests and Windows Blood build.
 
-The application still performs only a one-time, read-only startup snapshot. It does not isolate, block, or monitor per-application activity.
+## 0.2.0-dev — Bounded process inventory
+
+- Added a fixed-layout C ABI record for a read-only Toolhelp32 snapshot.
+- Added PID, parent PID, thread count, base priority and UTF-16 executable basename to Applications.
+- Added explicit manual refresh; no background polling.
+- Capped retained process rows at 512 and exposed truncation/error states.
+- Expanded native tests for capacity, field copying, UTF-16 preservation and enumeration errors.
+- Updated security model and roadmap to distinguish basename from verified identity.
+
+This remains a read-only snapshot, not continuous process monitoring. Full paths, signer data, hashes, lifecycle events, isolation and enforcement are not implemented.
+
+## 0.2.2-dev — Snapshot-time process identity baseline
+
+- Capture process creation FILETIME during refresh when PROCESS_QUERY_LIMITED_INFORMATION is available.
+- Preserve an explicit unavailable status and Win32 error when Windows denies or cannot provide the baseline.
+- Recheck creation time during inspection and report a PID-instance mismatch if it changed.
+- Retain basename matching as a fallback when no refresh-time baseline is available.
+- Expand portable tests for identity capture, access denial, timestamp mismatch and no-baseline fallback.
+- Document the remaining Toolhelp enumeration-to-open race; this is not a cryptographic process identity.
+
+## 0.2.1-dev — On-demand Process Inspector
+
+- Added full executable path inspection for a selected PID.
+- Uses PROCESS_QUERY_LIMITED_INFORMATION; does not read or modify process memory.
+- Captures process creation FILETIME and compares the executable basename with the original snapshot.
+- Reports access-denied, path, time-query, buffer-size and basename-mismatch conditions separately.
+- Updated README, including the project's ChatGPT-assisted development and Blood implementation language.
+- Documented that a matching basename alone cannot eliminate same-name PID-reuse races.

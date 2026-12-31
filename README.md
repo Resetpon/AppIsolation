@@ -1,71 +1,63 @@
 # AppIsolation
 
-**Free, open-source application monitoring and isolation for Windows 11.**
+Free, open-source application monitoring and isolation for Windows 11. One unified free edition for everyone; no paid tiers, subscriptions, advertisements, accounts or cloud requirements.
 
-AppIsolation is being developed as one complete free edition for everyone. There are no paid tiers, subscriptions, advertisements, accounts, or cloud requirements planned.
+## Development
 
-> **Development status: 0.1.1-dev. Not a security product yet.** The current milestone is a read-only startup snapshot of running processes and established IPv4 TCP connections. It does not sandbox, block, or modify applications. Do not rely on it to protect a computer.
+AppIsolation is developed with assistance from **ChatGPT (OpenAI)**. The main application, interface and policy logic are written in **Blood**. A small **C / Win32** layer is used only where direct access to Windows APIs is required.
+> Development status: 0.2.6-dev. Not a security product yet. The current build takes a bounded, read-only process snapshot, maps established IPv4 TCP connections to process IDs, captures process creation timestamps where query access permits, computes SHA-256 for a selected executable and evaluates its Authenticode trust using Windows. For trusted embedded signatures it also attempts to read certificate subject/issuer, certificate SHA-256 thumbprint and a timestamp countersigner. It does not sandbox, block or modify applications. Do not rely on it to protect a computer.
 
 ## Current implementation
 
-- Blood application entry point and native dark desktop UI (`pkg/ui`).
-- Read-only Win32 process count through Toolhelp32.
-- Read-only count of established IPv4 TCP connections through IP Helper.
-- A small deterministic policy evaluator with unit tests. It produces advice only and is not connected to enforcement.
-- Navigable Overview, Applications, Activity, Rules and About/License screens that clearly distinguish implemented features from planned work.
-- Portable tests for the C/Win32 bridge success and error paths.
-- GitHub Actions jobs for portable native tests and Windows check/test/lint/build.
+- Blood desktop UI with Overview, Applications, Activity, Rules and About pages.
+- Read-only Toolhelp32 inventory: PID, parent PID, thread count, base priority and executable basename; captures a process creation FILETIME for each retained row when limited query access is available.
+- On-demand Process Inspector: re-queries the full executable path and process creation FILETIME using PROCESS_QUERY_LIMITED_INFORMATION only; compares both the executable basename and the saved creation-time baseline when available.
+- On-demand file integrity check: computes SHA-256 through Windows CNG in bounded 64 KiB reads and evaluates Authenticode trust with WinVerifyTrust using the same read-only file handle.
+- Optional signer metadata: certificate subject/issuer display names, certificate SHA-256 thumbprint and a UTC timestamp when WinTrust exposes a timestamp countersigner.
+- Up to 512 retained process rows; manual refresh only, no background polling.
+- Activity page: best-effort process-start/process-exit deltas inferred between consecutive successful manual snapshots; retains the latest 512 detected events and marks them as refresh-detection times, not exact event times.
+- Per-process and overall established IPv4 TCP connection counts via IP Helper owner-PID data, refreshed with the process snapshot.
+- Deterministic policy preview and unit tests; not connected to enforcement.
+- Portable C tests for process inventory and file-integrity API plumbing, including bounded reads, signature-state mapping, failures and cleanup. The shims do not validate the real Windows cryptographic provider or trust store.
+- GitHub Actions for portable native tests and Windows Blood validation/build.
+
+WinTrust signer metadata is best-effort and retrieved from the live provider state only after the local trust policy accepts an embedded signature. WTHelper functions are dynamically resolved because Microsoft documents no import library and warns that these APIs may change. Missing metadata does not change the Authenticode trust result. A timestamp is displayed only when a timestamp signer is actually reported; current verification time is never presented as signing time. Catalog-signed files are not separately enumerated yet.
+
+The process list contains executable basenames only. Command lines, extended signer/certificate-chain diagnostics, real-time process lifecycle events, individual TCP endpoint details, UDP and IPv6 activity are not yet collected. Snapshot deltas do not observe a process that starts and exits between refreshes. If query access did not yield creation timestamps and a PID is reused by another process with the same basename, the change cannot be distinguished and is omitted. The optional certificate subject/issuer and thumbprint refer to the first embedded Authenticode signer exposed by WinTrust. The network view reports only the count of established IPv4 TCP connections attributed by owner PID; it does not capture packets or connection history. Process enumeration and the TCP table are separate Windows snapshots, so process start/exit and PID reuse can cause brief attribution mismatches; these counts are informational, not security decisions. SHA-256 and Authenticode trust are evaluated only after the user selects Inspect; results are not persisted. Hashing and trust evaluation use one opened file handle, and hashing rejects the result if the number of bytes read differs from the file size measured at open. This catches file growth or shrinkage during the read but not every possible same-size mutation. A digest does not establish that a file is safe or prove that its bytes match the image already mapped into a running process. The check describes the file currently at the reported path when Inspect is run; it does not inspect process memory. WinTrust uses the local Windows policy with online revocation checks and certificate retrieval disabled, so current revocation status is not established. Creation-time comparison detects PID reuse after the baseline was captured when query access is available, but cannot eliminate the Toolhelp-to-open race.
 
 ## Planned development
 
-1. Process inventory with executable paths, signer metadata and parent/child relationships.
-2. Event collection for filesystem, registry and process activity.
-3. Per-application activity timeline and exportable local reports.
-4. Declarative rules and explicit user approval flows.
-5. Isolation using supported Windows security boundaries (AppContainer, restricted tokens, ACLs and Job Objects where appropriate).
-6. Network policy integration and compatibility testing.
-7. Security review, threat modelling and independent testing before claiming protective isolation.
+1. Full process identity, signer metadata, hashes and real-time lifecycle events.
+2. Filesystem, registry and process event collection.
+3. Per-application activity timeline and local reports.
+4. Declarative rules and explicit user approval.
+5. AppContainer, restricted-token, ACL and Job Object isolation experiments.
+6. Network policy integration.
+7. Threat modelling and independent security review.
 
-See [the roadmap](docs/ROADMAP.md), [the security model](docs/SECURITY_MODEL.md), [Windows security primitives](docs/WINDOWS_SECURITY_PRIMITIVES.md), and [the testing strategy](docs/TESTING.md).
+See docs/ROADMAP.md, docs/SECURITY_MODEL.md, docs/WINDOWS_SECURITY_PRIMITIVES.md and docs/TESTING.md.
 
-## Technology
+## Technology and build
 
-- **Blood**: application logic, policy model, tests and native UI.
-- **C / Win32**: a narrow FFI bridge for Windows APIs that are not yet exposed by the Blood standard library.
-- **Windows SDK / IP Helper**: read-only process and TCP table queries.
+- Blood 0.0.28 for application logic, policy and native UI.
+- C / Win32 for the narrow native bridge.
+- Windows SDK Toolhelp32, IP Helper owner-PID TCP tables, CNG BCrypt, WinTrust and Crypt32 APIs.
 
-Blood 0.0.28 is pinned in `package.blood`. Blood's Windows target and native UI are experimental in its 0.x releases; the Windows build must pass the repository CI before a release is considered usable. The UI dependency is resolved against the pinned Blood release. A generated `package.lock` should be committed after the first successful dependency lock on the pinned toolchain.
+Windows 11 x64 requirements: Blood 0.0.28, Clang 16+, lld-link.exe, Visual Studio Build Tools with C++ workload and Windows SDK, PowerShell 5.1+.
 
-## Build on Windows 11
+Install Blood using the official Windows instructions: https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md, then run BUILD_WINDOWS.bat.
 
-Requirements for building from source:
+The script runs portable C tests when available, then blood check, blood test, blood lint and the Windows executable build.
 
-- Windows 11 x64.
-- Blood 0.0.28 for Windows x64.
-- Clang 16+ and `lld-link.exe`.
-- Visual Studio Build Tools with the C++ desktop workload and Windows SDK.
-- PowerShell 7 or Windows PowerShell 5.1.
+## Principles
 
-Install Blood from the official instructions: <https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md>.
-
-Then run:
-
-```powershell
-.\BUILD_WINDOWS.bat
-```
-
-The script verifies the pinned Blood version, runs the portable C tests when Bash and a C compiler are available, runs `blood check`, `blood test` and `blood lint`, then builds `dist\AppIsolation.exe`.
-
-## Repository principles
-
-- One edition, completely free for every user.
-- Local-first: no account, cloud dependency or telemetry upload.
-- No advertising or paid feature gates.
-- Least privilege; no administrator requirement unless a later, clearly explained feature genuinely needs it.
+- One free Open Source edition.
+- Local-first; no mandatory account, cloud or telemetry upload.
+- Least privilege; no administrator requirement unless a later feature genuinely needs it.
 - No kernel driver in the initial architecture.
 - No automatic destructive actions.
-- Every enforcement feature must have a documented threat model, tests, a fail-safe default and an explicit rollback plan.
+- Enforcement requires threat model, tests, fail-safe defaults and rollback.
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+GPL-3.0-or-later. See LICENSE.

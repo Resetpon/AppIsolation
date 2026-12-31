@@ -1,31 +1,321 @@
 namespace appisolation
 
-/// Minimal read-only Windows telemetry boundary.
-/// The native functions only query the operating system; they do not modify it.
-extern service WinProbe {
-    fn process_count() -> u32 = "ai_process_count"
-    fn established_tcp_count() -> u32 = "ai_established_tcp_count"
+@derive(Copy)
+@repr(C)
+struct ProcessRecord {
+    pid: u32,
+    parent_pid: u32,
+    thread_count: u32,
+    base_priority: i32,
+    creation_time_100ns: u64,
+    identity_status: u32,
+    identity_error: u32,
+    established_tcp_count: u32,
+    image_name: [u16; 260],
 }
 
-@derive(Copy, Eq)
-enum Page {
-    Overview,
-    Applications,
-    Activity,
-    Rules,
-    About,
-}
-
-@derive(Copy, Eq)
-enum Msg {
-    Navigate(Page),
+struct ProcessInventory {
+    rows: Vec<ProcessRecord> = [],
+    total: u32 = 0,
+    stored: u64 = 0,
+    failed: bool = false,
+    truncated: bool = false,
+    established_tcp_count: u32 = 0u32,
+    network_available: bool = false,
+    network_error: u32 = 0u32,
 }
 
 @derive(Copy)
+@repr(C)
+struct ProcessEvent {
+    kind: u32,
+    pid: u32,
+    parent_pid: u32,
+    identity_status: u32,
+    creation_time_100ns: u64,
+    image_name: [u16; 260],
+    detected_at_utc: [u16; 25],
+}
+
+struct ProcessEventBatch {
+    rows: Vec<ProcessEvent> = [],
+    stored: u64 = 0u64,
+    dropped: u32 = 0u32,
+    failed: bool = false,
+}
+struct ProcessEventHistory {
+    rows: Vec<ProcessEvent> = [],
+    pruned: u64 = 0u64,
+}
+
+struct ProcessDetails {
+    selected_pid: u32 = 0u32,
+    status: u32 = 0u32,
+    win32_error: u32 = 0u32,
+    creation_time_100ns: u64 = 0u64,
+    identity_verified: bool = false,
+    image_path: str = "",
+    file_status: u32 = 1u32,
+    sha256_hex: str = "",
+    file_size: u64 = 0u64,
+    signature_status: u32 = 0u32,
+    signature_error: u32 = 0u32,
+    file_win32_error: u32 = 0u32,
+    crypto_error: u32 = 0u32,
+    signer_metadata_status: u32 = 0u32,
+    signer_metadata_error: u32 = 0u32,
+    signer_subject: str = "",
+    signer_issuer: str = "",
+    certificate_sha256_hex: str = "",
+    signing_time_utc: str = "",
+    has_selection: bool = false,
+}
+
+const PROCESS_ROW_CAPACITY: u64 = 512u64
+const PROCESS_PATH_CAPACITY: u64 = 2048u64
+const PROCESS_EVENT_CAPACITY: u64 = 1024u64
+const PROCESS_EVENT_HISTORY_CAPACITY: u64 = 512u64
+const QUERY_FAILED: u32 = 4294967295u32
+
+extern service WinProbe {
+    fn process_count() -> u32 = "ai_process_count"
+    fn process_snapshot(mut rows: [ProcessRecord]) -> u32 = "ai_process_snapshot"
+    fn process_diff(previous: [ProcessRecord], previous_count: u64, current: [ProcessRecord], current_count: u64, mut events: [ProcessEvent], mut events_dropped: u32) -> u32 = "ai_process_diff"
+    fn process_tcp_counts(mut rows: [ProcessRecord], process_count: u64, mut established_total: u32, mut win32_error: u32) -> u32 = "ai_process_tcp_counts"
+    fn process_inspect(pid: u32, expected_name: [u16], expected_creation_time_100ns: u64, mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
+    fn file_inspect(path: [u16], mut sha256_hex: [u16], mut file_size: u64, mut signature_status: u32, mut signature_error: u32, mut win32_error: u32, mut crypto_error: u32, mut signer_subject: [u16], mut signer_issuer: [u16], mut certificate_sha256_hex: [u16], mut signing_time_utc: [u16], mut signer_metadata_status: u32, mut signer_metadata_error: u32) -> u32 = "ai_file_inspect"
+}
+
+@derive(Copy, Eq)
+enum Page { Overview, Applications, Activity, Rules, About }
+@derive(Copy, Eq)
+enum Msg { Navigate(Page), RefreshProcesses, InspectProcess(u32) }
+
 struct State {
-    process_count: u32 = 0,
-    established_tcp_count: u32 = 0,
+    inventory: ProcessInventory = ProcessInventory {},
+    details: ProcessDetails = ProcessDetails {},
+    events: Vec<ProcessEvent> = [],
+    event_total: u64 = 0u64,
+    event_history_pruned: u64 = 0u64,
+    compared_snapshots: u64 = 0u64,
+    has_snapshot: bool = false,
+    refresh_failed: bool = false,
+    event_capture_failed: bool = false,
     active_page: Page = Page.Overview,
+}
+
+fn collect_processes() -> ProcessInventory needs { WinProbe } {
+    let rows: Vec<ProcessRecord> = Vec.with_capacity(PROCESS_ROW_CAPACITY)
+    for _i in 0u64..PROCESS_ROW_CAPACITY {
+        rows.push(ProcessRecord { pid: 0u32, parent_pid: 0u32, thread_count: 0u32, base_priority: 0i32, creation_time_100ns: 0u64, identity_status: 0u32, identity_error: 0u32, established_tcp_count: 0u32, image_name: [0u16; 260] })
+    }
+    let total: u32 = WinProbe.process_snapshot(mut rows)
+    if total == QUERY_FAILED { return ProcessInventory { failed: true } }
+    let stored: u64 = std.num.min(total.to_u64(), PROCESS_ROW_CAPACITY)
+    let established_total: u32 = 0u32
+    let network_error: u32 = 0u32
+    let network_status: u32 = WinProbe.process_tcp_counts(mut rows, stored, mut established_total, mut network_error)
+    ProcessInventory {
+        rows: move rows,
+        total,
+        stored,
+        failed: false,
+        truncated: total.to_u64() > PROCESS_ROW_CAPACITY,
+        established_tcp_count: established_total,
+        network_available: network_status == 0u32,
+        network_error,
+    }
+}
+
+
+fn blank_process_event() -> ProcessEvent {
+    ProcessEvent {
+        kind: 0u32,
+        pid: 0u32,
+        parent_pid: 0u32,
+        identity_status: 0u32,
+        creation_time_100ns: 0u64,
+        image_name: [0u16; 260],
+        detected_at_utc: [0u16; 25],
+    }
+}
+
+fn collect_process_event_batch(
+    previous: [ProcessRecord],
+    previous_count: u64,
+    current: [ProcessRecord],
+    current_count: u64,
+) -> ProcessEventBatch needs { WinProbe } {
+    let events: Vec<ProcessEvent> = Vec.with_capacity(PROCESS_EVENT_CAPACITY)
+    for _i in 0u64..PROCESS_EVENT_CAPACITY {
+        events.push(blank_process_event())
+    }
+    let dropped: u32 = 0u32
+    let count = WinProbe.process_diff(
+        previous[0..previous_count],
+        previous_count,
+        current[0..current_count],
+        current_count,
+        mut events,
+        mut dropped,
+    )
+    if count == QUERY_FAILED {
+        return ProcessEventBatch { failed: true }
+    }
+    ProcessEventBatch {
+        rows: move events,
+        stored: count.to_u64(),
+        dropped,
+        failed: false,
+    }
+}
+
+fn append_process_event_history(
+    history: [ProcessEvent],
+    incoming: [ProcessEvent],
+    incoming_count: u64,
+) -> ProcessEventHistory {
+    let history_count = history.len()
+    let total_count = history_count + incoming_count
+    let retained_count = std.num.min(total_count, PROCESS_EVENT_HISTORY_CAPACITY)
+    let skip_count = total_count - retained_count
+    let rows: Vec<ProcessEvent> = Vec.with_capacity(PROCESS_EVENT_HISTORY_CAPACITY)
+    for index in 0u64..retained_count {
+        let source_index = skip_count + index
+        if source_index < history_count {
+            rows.push(history[source_index])
+        } else {
+            rows.push(incoming[source_index - history_count])
+        }
+    }
+    ProcessEventHistory {
+        rows: move rows,
+        pruned: skip_count,
+    }
+}
+
+fn process_event_name(event: ProcessEvent) -> str {
+    let length: u64 = 0u64
+    while length < 260u64 && event.image_name[length] != 0u16 { length += 1u64 }
+    std.utf16.utf16_to_utf8_lossy(event.image_name[0..length])
+}
+
+fn process_event_time(event: ProcessEvent) -> str {
+    let length: u64 = 0u64
+    while length < 25u64 && event.detected_at_utc[length] != 0u16 { length += 1u64 }
+    std.utf16.utf16_to_utf8_lossy(event.detected_at_utc[0..length])
+}
+
+fn process_name(row: ProcessRecord) -> str {
+    let length: u64 = 0u64
+    while length < 260u64 && row.image_name[length] != 0u16 { length += 1u64 }
+    std.utf16.utf16_to_utf8_lossy(row.image_name[0..length])
+}
+
+fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> ProcessDetails needs { WinProbe } {
+    for i in 0u64..stored {
+        let row: ProcessRecord = rows[i]
+        if row.pid == pid {
+            let name_length: u64 = 0u64
+            while name_length < 260u64 && row.image_name[name_length] != 0u16 { name_length += 1u64 }
+            let path: Vec<u16> = Vec.with_capacity(PROCESS_PATH_CAPACITY)
+            for _j in 0u64..PROCESS_PATH_CAPACITY { path.push(0u16) }
+            let created: u64 = 0u64
+            let win_error: u32 = 0u32
+            let status = WinProbe.process_inspect(pid, row.image_name[0..name_length], row.creation_time_100ns, mut path, mut created, mut win_error)
+            let path_length: u64 = 0u64
+            while path_length < path.len() && path[path_length] != 0u16 { path_length += 1u64 }
+            let sha_buffer: Vec<u16> = Vec.with_capacity(65u64)
+            for _h in 0u64..65u64 { sha_buffer.push(0u16) }
+            let file_size: u64 = 0u64
+            let signature_status: u32 = 0u32
+            let signature_error: u32 = 0u32
+            let file_win32_error: u32 = 0u32
+            let crypto_error: u32 = 0u32
+            let signer_subject: Vec<u16> = Vec.with_capacity(512u64)
+            for _s in 0u64..512u64 { signer_subject.push(0u16) }
+            let signer_issuer: Vec<u16> = Vec.with_capacity(512u64)
+            for _i in 0u64..512u64 { signer_issuer.push(0u16) }
+            let certificate_sha256: Vec<u16> = Vec.with_capacity(65u64)
+            for _c in 0u64..65u64 { certificate_sha256.push(0u16) }
+            let signing_time: Vec<u16> = Vec.with_capacity(25u64)
+            for _t in 0u64..25u64 { signing_time.push(0u16) }
+            let signer_metadata_status: u32 = 0u32
+            let signer_metadata_error: u32 = 0u32
+            let file_status = if status == 0u32 {
+                WinProbe.file_inspect(path.view_of()[0..path_length], mut sha_buffer, mut file_size, mut signature_status, mut signature_error, mut file_win32_error, mut crypto_error, mut signer_subject, mut signer_issuer, mut certificate_sha256, mut signing_time, mut signer_metadata_status, mut signer_metadata_error)
+            } else { 1u32 }
+            let sha_length: u64 = 0u64
+            while sha_length < sha_buffer.len() && sha_buffer[sha_length] != 0u16 { sha_length += 1u64 }
+            let subject_length: u64 = 0u64
+            while subject_length < signer_subject.len() && signer_subject[subject_length] != 0u16 { subject_length += 1u64 }
+            let issuer_length: u64 = 0u64
+            while issuer_length < signer_issuer.len() && signer_issuer[issuer_length] != 0u16 { issuer_length += 1u64 }
+            let cert_sha_length: u64 = 0u64
+            while cert_sha_length < certificate_sha256.len() && certificate_sha256[cert_sha_length] != 0u16 { cert_sha_length += 1u64 }
+            let timestamp_length: u64 = 0u64
+            while timestamp_length < signing_time.len() && signing_time[timestamp_length] != 0u16 { timestamp_length += 1u64 }
+            return ProcessDetails {
+                selected_pid: pid,
+                status,
+                win32_error: win_error,
+                creation_time_100ns: created,
+                identity_verified: status == 0u32 && row.identity_status == 1u32 && created == row.creation_time_100ns,
+                image_path: if status == 0u32 { std.utf16.utf16_to_utf8_lossy(path.view_of()[0..path_length]) } else { "" },
+                file_status,
+                sha256_hex: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(sha_buffer.view_of()[0..sha_length]) } else { "" },
+                file_size,
+                signature_status,
+                signature_error,
+                file_win32_error,
+                crypto_error,
+                signer_metadata_status,
+                signer_metadata_error,
+                signer_subject: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(signer_subject.view_of()[0..subject_length]) } else { "" },
+                signer_issuer: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(signer_issuer.view_of()[0..issuer_length]) } else { "" },
+                certificate_sha256_hex: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(certificate_sha256.view_of()[0..cert_sha_length]) } else { "" },
+                signing_time_utc: if file_status == 0u32 { std.utf16.utf16_to_utf8_lossy(signing_time.view_of()[0..timestamp_length]) } else { "" },
+                has_selection: true,
+            }
+        }
+    }
+    ProcessDetails { selected_pid: pid, status: 1u32, has_selection: true }
+}
+
+fn file_inspect_status_text(status: u32) -> str {
+    match status {
+        0u32 => "SHA-256 computed.",
+        1u32 => "File inspection was not started or its arguments were invalid.",
+        2u32 => "Windows could not open the executable for read-only inspection.",
+        3u32 => "Windows could not read the executable file size.",
+        4u32 => "Windows could not initialize SHA-256.",
+        5u32 => "Windows cryptographic provider failed while hashing.",
+        6u32 => "Windows failed while reading executable data.",
+        7u32 => "File size changed while hashing; inspection was stopped.",
+        _ => "Unknown file-inspection status.",
+    }
+}
+fn signature_status_text(status: u32) -> str {
+    match status {
+        0u32 => "Not checked.",
+        1u32 => "Trusted by the local Windows Authenticode policy.",
+        2u32 => "Windows did not find an Authenticode signature for this file.",
+        3u32 => "Windows did not establish signature trust.",
+        _ => "Unknown signature status.",
+    }
+}
+fn inspect_status_text(status: u32) -> str {
+    match status {
+        0u32 => "Full path returned; executable basename matches the snapshot.",
+        1u32 => "Invalid inspection request.",
+        2u32 => "Windows denied access or the process has already exited.",
+        3u32 => "Windows could not return the executable path.",
+        4u32 => "Windows could not return process creation time.",
+        5u32 => "Executable path exceeds the 2,048 UTF-16 character inspection limit.",
+        6u32 => "The executable name no longer matches the original snapshot; the PID may have been reused.",
+        7u32 => "The process creation time changed since refresh; the PID may have been reused.",
+        _ => "Unknown inspection status.",
+    }
 }
 
 fn metric_card(mut v: ui.View<Msg>, key: str, caption: str, value: str, detail: str) {
@@ -35,80 +325,169 @@ fn metric_card(mut v: ui.View<Msg>, key: str, caption: str, value: str, detail: 
         v.text("detail", detail, ui.StyleId.none())
     }
 }
-
 fn draw_overview(s: State, mut v: ui.View<Msg>) {
     v.col("overview", ui.Box { gap: 16.0 }) { mut v =>
         v.text("headline", "Security overview", ui.StyleId.none())
         v.text("mode", "READ-ONLY SNAPSHOT  ·  NO SYSTEM CHANGES", ui.StyleId.none())
         v.row("metrics", ui.Box { gap: 28.0 }) { mut v =>
-            if s.process_count == 4294967295u32 {
-                metric_card(mut v, "process-card", "RUNNING PROCESSES", "Unavailable", "Windows query failed")
+            if s.inventory.failed { metric_card(mut v, "process-card", "RUNNING PROCESSES", "Unavailable", "Windows query failed") }
+            else { metric_card(mut v, "process-card", "RUNNING PROCESSES", "${s.inventory.total}", "Manually refreshable snapshot") }
+            if s.inventory.failed || !s.inventory.network_available {
+                metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "Unavailable", "IP Helper error ${s.inventory.network_error}")
             } else {
-                metric_card(mut v, "process-card", "RUNNING PROCESSES", "${s.process_count}", "Snapshot at application start")
-            }
-            if s.established_tcp_count == 4294967295u32 {
-                metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "Unavailable", "Windows query failed")
-            } else {
-                metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "${s.established_tcp_count}", "All processes · IPv4 only")
+                metric_card(mut v, "network-card", "ESTABLISHED IPv4 TCP", "${s.inventory.established_tcp_count}", "Per-process owner-PID snapshot")
             }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.1.1-dev · telemetry foundation", ui.StyleId.none())
-        v.text("safety-notice", "This build does not sandbox, block, or modify applications. The figures above are a one-time startup snapshot.", ui.StyleId.none())
+        v.text("build-state", "0.2.6-dev · snapshot-derived process activity", ui.StyleId.none())
+        v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
 }
-
-fn draw_applications(mut v: ui.View<Msg>) {
-    v.col("applications", ui.Box { gap: 12.0 }) { mut v =>
-        v.text("title", "Applications", ui.StyleId.none())
-        v.text("status", "PROCESS INVENTORY IS NOT IMPLEMENTED YET", ui.StyleId.none())
-        v.text("description", "The current build only reads the total process count. It does not collect executable paths, command lines, publishers, hashes, or parent-child details.", ui.StyleId.none())
-        v.text("next", "Planned: per-process identity, publisher signature, parent process and application profile.", ui.StyleId.none())
+fn draw_applications(s: State, mut v: ui.View<Msg>) {
+    v.col("applications", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        v.row("toolbar", ui.Box { gap: 12.0 }) { mut v =>
+            v.text("title", "Process inventory", ui.StyleId.none())
+            v.button("refresh", "Refresh snapshot", .RefreshProcesses)
+        }
+        if s.inventory.failed { v.text("error", "Windows could not enumerate the process snapshot.", ui.StyleId.none()) }
+        if s.refresh_failed { v.text("refresh-error", "Refresh or comparison failed; showing the previous successful snapshot.", ui.StyleId.none()) }
+        if !s.inventory.failed {
+            v.text("count", "${s.inventory.stored} shown · ${s.inventory.total} total · read-only", ui.StyleId.none())
+            if s.inventory.truncated { v.text("truncated", "Display limit reached: only the first 512 entries are retained.", ui.StyleId.none()) }
+            v.scroll("process-list", ui.Box { h: .Fill, gap: 5.0 }) { mut v =>
+                for i in 0u64..s.inventory.stored {
+                    let row: ProcessRecord = s.inventory.rows[i]
+                    v.row_ix(i, ui.Box { gap: 4.0, h: .Fixed(52.0) }) { mut v =>
+                        v.row("process-main", ui.Box { gap: 12.0, h: .Fixed(24.0), align: .Center }) { mut v =>
+                            v.text("name", process_name(row), ui.StyleId.none())
+                            v.button("inspect", "Inspect", .InspectProcess(row.pid))
+                        }
+                        v.row("process-meta", ui.Box { gap: 12.0, h: .Fixed(22.0), align: .Center }) { mut v =>
+                            v.text("pid", "PID ${row.pid}", ui.StyleId.none())
+                            v.text("parent", "PPID ${row.parent_pid}", ui.StyleId.none())
+                            v.text("tcp-count", if s.inventory.network_available { "TCP ${row.established_tcp_count}" } else { "TCP n/a" }, ui.StyleId.none())
+                            v.text("identity", if row.identity_status == 1u32 { "Identity captured" } else { "Identity unavailable" }, ui.StyleId.none())
+                            if row.identity_status != 1u32 && row.identity_error != 0u32 {
+                                v.text("identity-error", "Query error ${row.identity_error}", ui.StyleId.none())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if s.details.has_selection {
+            v.col("process-details", ui.Box { gap: 7.0 }) { mut v =>
+                v.text("detail-title", "PROCESS INSPECTOR  ·  PID ${s.details.selected_pid}", ui.StyleId.none())
+                v.text("detail-status", inspect_status_text(s.details.status), ui.StyleId.none())
+                if s.details.status == 0u32 {
+                    v.text("image-path", s.details.image_path, ui.StyleId.none())
+                    v.text("instance-id", "Creation FILETIME: ${s.details.creation_time_100ns}", ui.StyleId.none())
+                    v.text("instance-note", if s.details.identity_verified { "Creation time matches the timestamp captured during refresh." } else { "No creation-time baseline was available during refresh; only the executable basename was checked." }, ui.StyleId.none())
+                    v.text("file-check-title", "FILE INTEGRITY", ui.StyleId.none())
+                    v.text("file-check-note", "Checks the file currently at this path; it does not inspect process memory or prove the loaded image has identical bytes.", ui.StyleId.none())
+                    if s.details.file_status == 0u32 {
+                        v.text("file-size", "Size: ${s.details.file_size} bytes", ui.StyleId.none())
+                        v.text("sha256", "SHA-256: ${s.details.sha256_hex}", ui.StyleId.none())
+                        v.text("signature-status", signature_status_text(s.details.signature_status), ui.StyleId.none())
+                        v.text("signature-policy", "Local Windows trust policy · online revocation and certificate retrieval disabled.", ui.StyleId.none())
+                        if s.details.signer_subject != "" {
+                            v.text("publisher", "Certificate subject: ${s.details.signer_subject}", ui.StyleId.none())
+                        }
+                        if s.details.signer_issuer != "" {
+                            v.text("certificate-issuer", "Certificate issuer: ${s.details.signer_issuer}", ui.StyleId.none())
+                        }
+                        if s.details.certificate_sha256_hex != "" {
+                            v.text("certificate-thumbprint", "Certificate SHA-256: ${s.details.certificate_sha256_hex}", ui.StyleId.none())
+                        }
+                        v.text("signature-timestamp", if s.details.signing_time_utc == "" {
+                            if s.details.signer_metadata_status == 2u32 { "Timestamp: unavailable or could not be decoded" } else { "Timestamp: no timestamp signer reported" }
+                        } else { "Timestamp (UTC): ${s.details.signing_time_utc}" }, ui.StyleId.none())
+                        if s.details.signer_metadata_status != 1u32 {
+                            v.text("signer-metadata", "Signer certificate details are incomplete or unavailable.", ui.StyleId.none())
+                            v.text("signer-metadata-error", "Metadata status ${s.details.signer_metadata_status}; error ${s.details.signer_metadata_error}", ui.StyleId.none())
+                        }
+                        if s.details.signature_status != 1u32 {
+                            v.text("signature-code", "WinVerifyTrust status: ${s.details.signature_error}", ui.StyleId.none())
+                        }
+                    } else {
+                        v.text("file-check-error", file_inspect_status_text(s.details.file_status), ui.StyleId.none())
+                        if s.details.file_win32_error != 0u32 {
+                            v.text("file-win32-error", "Windows error: ${s.details.file_win32_error}", ui.StyleId.none())
+                        }
+                        if s.details.crypto_error != 0u32 {
+                            v.text("crypto-error", "CNG status: ${s.details.crypto_error}", ui.StyleId.none())
+                        }
+                    }
+                } else if s.details.status != 1u32 && s.details.status != 6u32 && s.details.status != 7u32 {
+                    v.text("win32-error", "Windows error: ${s.details.win32_error}", ui.StyleId.none())
+                }
+            }
+        }
+        v.text("limits", "SHA-256 and Authenticode trust are checked on demand using the opened file handle. Signer certificate subject/issuer and certificate thumbprint are best-effort; metadata can be incomplete. This does not inspect process memory. Catalog signature discovery, real-time lifecycle monitoring and continuous monitoring are not implemented.", ui.StyleId.none())
     }
 }
-
-fn draw_activity(mut v: ui.View<Msg>) {
-    v.col("activity", ui.Box { gap: 12.0 }) { mut v =>
-        v.text("title", "Activity", ui.StyleId.none())
-        v.text("status", "EVENT COLLECTION IS NOT IMPLEMENTED YET", ui.StyleId.none())
-        v.text("description", "No file, registry, process-start, or network event history is collected in this build. No traffic is intercepted.", ui.StyleId.none())
-        v.text("next", "Planned: a bounded local event timeline with rotation and export controls.", ui.StyleId.none())
+fn draw_activity(s: State, mut v: ui.View<Msg>) {
+    v.col("activity", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        v.row("activity-toolbar", ui.Box { gap: 12.0 }) { mut v =>
+            v.text("title", "Process activity", ui.StyleId.none())
+            v.button("activity-refresh", "Refresh snapshot", .RefreshProcesses)
+        }
+        v.text("status", "SNAPSHOT DELTAS  ·  NOT REAL-TIME", ui.StyleId.none())
+        v.text("description", "Starts and exits are inferred by comparing successful manual process snapshots. Processes that start and exit between refreshes are not observed.", ui.StyleId.none())
+        v.text("activity-count", "${s.events.len()} retained · ${s.event_total} detected · ${s.event_history_pruned} older entries pruned", ui.StyleId.none())
+        if s.refresh_failed { v.text("refresh-error", "The latest refresh was not accepted; the previous comparison baseline was retained.", ui.StyleId.none()) }
+        if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
+        if s.events.len() == 0u64 {
+            if s.event_capture_failed {
+                v.text("empty", "No event records were added because the latest comparison failed.", ui.StyleId.none())
+            } else if s.compared_snapshots == 0u64 {
+                v.text("empty", "Refresh once after startup to compare the first pair of successful snapshots.", ui.StyleId.none())
+            } else {
+                v.text("empty", "No process changes were detected between the compared snapshots.", ui.StyleId.none())
+            }
+        } else {
+            v.scroll("activity-list", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+                for i in 0u64..s.events.len() {
+                    let event = s.events[s.events.len() - 1u64 - i]
+                    let detected = process_event_time(event)
+                    v.row_ix(i, ui.Box { h: .Fixed(78.0), gap: 4.0 }) { mut v =>
+                        v.row("event-heading", ui.Box { gap: 10.0, h: .Fixed(24.0), align: .Center }) { mut v =>
+                            v.text("event-kind", if event.kind == 1u32 { "PROCESS STARTED" } else { "PROCESS EXITED" }, ui.StyleId.none())
+                            v.text("event-name", process_event_name(event), ui.StyleId.none())
+                        }
+                        v.text("event-pid", "PID ${event.pid} · PPID ${event.parent_pid}", ui.StyleId.none())
+                        v.text("event-time", if detected == "" { "Detection time unavailable" } else { "Detected at refresh: ${detected}" }, ui.StyleId.none())
+                        v.text("event-identity", if event.identity_status == 1u32 { "Process creation timestamp captured" } else { "Process creation timestamp unavailable" }, ui.StyleId.none())
+                    }
+                }
+            }
+        }
+        v.text("activity-scope", "Only process changes between successful snapshots are recorded. File, registry, UDP, IPv6 and per-connection events are not collected.", ui.StyleId.none())
     }
 }
-
 fn draw_rules(mut v: ui.View<Msg>) {
     v.col("rules", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "Rules", ui.StyleId.none())
         v.text("status", "POLICY PREVIEW ONLY  ·  NO ENFORCEMENT", ui.StyleId.none())
-        v.text("description", "A deterministic policy evaluator and unit tests are present in the source tree. Its decisions are not connected to Windows security controls.", ui.StyleId.none())
-        v.text("next", "Planned: editable per-application rules, conflict checks, simulation, and explicit approval before any enforcement feature.", ui.StyleId.none())
+        v.text("description", "The policy evaluator is not connected to Windows security controls.", ui.StyleId.none())
     }
 }
-
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.1.1-dev · one free edition for everyone", ui.StyleId.none())
-        v.text("copyright", "Copyright (C) 2026 AppIsolation contributors.", ui.StyleId.none())
-        v.text("license-title", "LICENSE", ui.StyleId.none())
-        v.text("license", "This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or (at your option) any later version.", ui.StyleId.none())
-        v.text("warranty", "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.", ui.StyleId.none())
-        v.text("license-copy", "A copy of the GNU GPL is included as LICENSE in the source distribution. The full license text is available at https://www.gnu.org/licenses/gpl-3.0.html.", ui.StyleId.none())
-        v.text("source", "Source code: https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
+        v.text("version", "Version 0.2.6-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
+        v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
 }
-
 fn draw(s: State, mut v: ui.View<Msg>) {
     let theme = ui.Theme.dark()
-    let root_style = v.style(ui.Style {
-        bg: .Some(theme.bg),
-        pad: ui.Insets.all(22.0),
-    })
+    let root_style = v.style(ui.Style { bg: .Some(theme.bg), pad: ui.Insets.all(22.0) })
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.1.1-dev", ui.StyleId.none())
+            v.text("version", "0.2.6-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>
@@ -126,8 +505,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.col("content", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
                 match s.active_page {
                     Page.Overview => draw_overview(s, mut v)
-                    Page.Applications => draw_applications(mut v)
-                    Page.Activity => draw_activity(mut v)
+                    Page.Applications => draw_applications(s, mut v)
+                    Page.Activity => draw_activity(s, mut v)
                     Page.Rules => draw_rules(mut v)
                     Page.About => draw_about(mut v)
                 }
@@ -135,29 +514,59 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         }
     }
 }
-
-fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    match msg {
-        .Navigate(page) => s.active_page = page
-    }
-    move cmds
-}
-
-pub fn main() -> u8 needs { WinProbe } {
-    let processes = WinProbe.process_count()
-    let connections = WinProbe.established_tcp_count()
-    provide { ui.WindowHost } {
-        ui.run(
-            "AppIsolation",
-            980.0,
-            620.0,
-            State {
-                process_count: processes,
-                established_tcp_count: connections,
-                active_page: Page.Overview,
-            },
-            draw,
-            on,
-        )
+pub fn main() -> u8 {
+    provide { WinProbe } {
+        let inventory = collect_processes()
+        let has_snapshot = !inventory.failed
+        provide { ui.WindowHost } {
+        ui.run("AppIsolation", 980.0, 620.0, State { inventory: move inventory, has_snapshot, active_page: Page.Overview }, draw,
+            |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
+                match move msg {
+                    .Navigate(page) => s.active_page = page
+                    .RefreshProcesses => {
+                        let next_inventory = collect_processes()
+                        if next_inventory.failed {
+                            s.refresh_failed = true
+                        } else if s.has_snapshot && !s.inventory.failed {
+                            let batch = collect_process_event_batch(
+                                s.inventory.rows.view_of(),
+                                s.inventory.stored,
+                                next_inventory.rows.view_of(),
+                                next_inventory.stored,
+                            )
+                            if batch.failed {
+                                s.event_capture_failed = true
+                                s.refresh_failed = true
+                            } else {
+                                let history = append_process_event_history(
+                                    s.events.view_of(),
+                                    batch.rows.view_of(),
+                                    batch.stored,
+                                )
+                                s.events = move history.rows
+                                s.event_history_pruned = s.event_history_pruned + history.pruned + batch.dropped.to_u64()
+                                s.event_total = s.event_total + batch.stored
+                                s.compared_snapshots = s.compared_snapshots + 1u64
+                                s.event_capture_failed = false
+                                s.inventory = move next_inventory
+                                s.has_snapshot = true
+                                s.refresh_failed = false
+                                s.details = ProcessDetails {}
+                            }
+                        } else {
+                            s.inventory = move next_inventory
+                            s.has_snapshot = true
+                            s.refresh_failed = false
+                            s.event_capture_failed = false
+                            s.details = ProcessDetails {}
+                        }
+                    }
+                    .InspectProcess(pid) => {
+                        s.details = inspect_selected_process(pid, s.inventory.rows.view_of(), s.inventory.stored)
+                    }
+                }
+                move cmds
+            })
+        }
     }
 }
