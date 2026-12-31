@@ -232,6 +232,9 @@ struct State {
     wmi_events_seen: u64 = 0u64,
     wmi_malformed_events: u64 = 0u64,
     wmi_queue_dropped: u64 = 0u64,
+    wmi_queue_invalid: u64 = 0u64,
+    wmi_queue_duplicates: u64 = 0u64,
+    wmi_queue_high_water: u64 = 0u64,
     wmi_last_queue_status: u32 = 0u32,
     wmi_events: Vec<ProcessEvent> = [],
     wmi_event_total: u64 = 0u64,
@@ -1210,11 +1213,11 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
                 v.button("wmi-stop", "Stop / finish cleanup", .StopWmiSource)
             }
         }
-        if s.wmi_start_stop_status != 0u32 {
-            v.text("wmi-source-error", "WMI source status ${s.wmi_start_stop_status} · Win32 ${s.wmi_win32_error} · HRESULT ${s.wmi_hresult}", ui.StyleId.none())
+        if s.wmi_start_stop_status != 0u32 || s.wmi_win32_error != 0u32 || s.wmi_hresult != 0i32 {
+            v.text("wmi-source-error", "WMI call status ${s.wmi_start_stop_status} · Win32 ${s.wmi_win32_error} · HRESULT ${s.wmi_hresult}", ui.StyleId.none())
         }
         if s.wmi_queue_handle != 0u64 {
-            v.text("wmi-source-counters", "${s.wmi_events_seen} parsed · ${s.wmi_queue_dropped} queue drops · ${s.wmi_malformed_events} malformed · last queue status ${s.wmi_last_queue_status}", ui.StyleId.none())
+            v.text("wmi-source-counters", "${s.wmi_events_seen} parsed · ${s.wmi_queue_dropped} drops · ${s.wmi_malformed_events} malformed · ${s.wmi_queue_invalid} invalid · ${s.wmi_queue_duplicates} duplicate sequences · peak ${s.wmi_queue_high_water} queued · status ${s.wmi_last_queue_status}", ui.StyleId.none())
             v.text("wmi-source-note", "The worker runs independently; this page drains at most 256 buffered WMI events per Refresh. The queue is bounded and may drop events during bursts.", ui.StyleId.none())
         } else {
             v.text("wmi-source-note", "WMI is not started automatically. Standard-user Windows 11 access and event coverage still require local validation.", ui.StyleId.none())
@@ -1542,6 +1545,9 @@ pub fn main() -> u8 {
                             }]
                             if EventPipeline.get_metrics(s.wmi_queue_handle, mut metrics) == 0u32 {
                                 s.wmi_queue_dropped = metrics[0].dropped_records
+                                s.wmi_queue_invalid = metrics[0].invalid_records
+                                s.wmi_queue_duplicates = metrics[0].duplicate_sequences
+                                s.wmi_queue_high_water = metrics[0].high_water_records
                             }
                             let wmi_batch = drain_wmi_event_queue(
                                 s.wmi_queue_handle,
@@ -1623,6 +1629,9 @@ pub fn main() -> u8 {
                                     s.wmi_events_seen = 0u64
                                     s.wmi_malformed_events = 0u64
                                     s.wmi_queue_dropped = 0u64
+                                    s.wmi_queue_invalid = 0u64
+                                    s.wmi_queue_duplicates = 0u64
+                                    s.wmi_queue_high_water = 0u64
                                     s.wmi_last_queue_status = 0u32
                                 }
                             }
@@ -1678,6 +1687,21 @@ pub fn main() -> u8 {
                                         s.wmi_event_history_pruned + display_history.pruned
                                     s.wmi_event_total = s.wmi_event_total + final_batch.stored
                                     s.wmi_last_queue_status = 0u32
+                                }
+                                let final_metrics = [ObservedEventQueueMetrics {
+                                    queued_records: 0u64,
+                                    queued_bytes: 0u64,
+                                    dropped_records: 0u64,
+                                    invalid_records: 0u64,
+                                    duplicate_sequences: 0u64,
+                                    high_water_records: 0u64,
+                                    high_water_bytes: 0u64,
+                                }]
+                                if EventPipeline.get_metrics(s.wmi_queue_handle, mut final_metrics) == 0u32 {
+                                    s.wmi_queue_dropped = final_metrics[0].dropped_records
+                                    s.wmi_queue_invalid = final_metrics[0].invalid_records
+                                    s.wmi_queue_duplicates = final_metrics[0].duplicate_sequences
+                                    s.wmi_queue_high_water = final_metrics[0].high_water_records
                                 }
                                 let destroy_status = EventPipeline.destroy(s.wmi_queue_handle)
                                 if destroy_status == 0u32 {
