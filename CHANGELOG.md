@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — WMI process notification feasibility probe
+- Add an Activity-page source-coverage matrix that explicitly distinguishes working manual snapshots, a manual WMI diagnostic and event providers that are not connected.
 
 - Add a PowerShell 5.1 diagnostic for read-only WMI process-start and process-stop subscriptions; it launches a short-lived child and verifies returned events by PID.
 - Emit structured JSON with subscription results, event metadata, current identity and an administrator-role hint.
