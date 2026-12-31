@@ -1216,7 +1216,7 @@ fn draw_source_coverage(s: State, mut v: ui.View<Msg>) {
         }
         v.row("source-wmi", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "WMI process events", ui.StyleId.none())
-            v.text("source-state", "Manual diagnostic only · no live subscription", ui.StyleId.none())
+            v.text("source-state", if s.wmi_source_handle == 0u64 { "Not started · opt-in observer" } else { wmi_source_status_text(s.wmi_source_state) }, ui.StyleId.none())
         }
         v.row("source-file-registry", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "File / registry events", ui.StyleId.none())
@@ -1235,7 +1235,24 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
             v.button("activity-refresh", "Refresh snapshot", .RefreshProcesses)
         }
         v.text("status", "SNAPSHOT DELTAS  ·  NOT REAL-TIME", ui.StyleId.none())
-        v.text("description", "Starts and exits are inferred by comparing successful manual process snapshots. Processes that start and exit between refreshes are not observed.", ui.StyleId.none())
+        v.text("description", "Manual snapshot deltas are not real-time. Optional WMI can observe process start/stop events on a worker; press Refresh to transfer its bounded queue into this view.", ui.StyleId.none())
+        v.row("wmi-controls", ui.Box { gap: 10.0, h: .Fixed(32.0), align: .Center }) { mut v =>
+            v.text("wmi-control-label", if s.wmi_source_handle == 0u64 { "WMI process notifications · opt-in" } else { "WMI · ${wmi_source_status_text(s.wmi_source_state)}" }, ui.StyleId.none())
+            if s.wmi_source_handle == 0u64 {
+                v.button("wmi-start", "Start WMI monitoring", .StartWmiSource)
+            } else {
+                v.button("wmi-stop", "Stop WMI monitoring", .StopWmiSource)
+            }
+        }
+        if s.wmi_start_stop_status != 0u32 {
+            v.text("wmi-source-error", "WMI source status ${s.wmi_start_stop_status} · Win32 ${s.wmi_win32_error} · HRESULT ${s.wmi_hresult}", ui.StyleId.none())
+        }
+        if s.wmi_source_handle != 0u64 {
+            v.text("wmi-source-counters", "${s.wmi_events_seen} parsed · ${s.wmi_queue_dropped} queue drops · ${s.wmi_malformed_events} malformed · last queue status ${s.wmi_last_queue_status}", ui.StyleId.none())
+            v.text("wmi-source-note", "The worker runs independently; this page drains at most 256 buffered WMI events per Refresh. The queue is bounded and may drop events during bursts.", ui.StyleId.none())
+        } else {
+            v.text("wmi-source-note", "WMI is not started automatically. Standard-user Windows 11 access and event coverage still require local validation.", ui.StyleId.none())
+        }
         draw_source_coverage(s, mut v)
         v.text("activity-count", "${s.events.len()} retained · ${s.event_total} detected · ${s.event_history_pruned} older entries pruned", ui.StyleId.none())
         v.text("normalized-pipeline", "${s.normalized_events.len()} normalized events retained · ${s.normalized_event_total} transferred · ${s.normalized_pipeline_batches} batches · ${s.normalized_pipeline_failures} bridge failures", ui.StyleId.none())
@@ -1244,7 +1261,7 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         }
         if s.refresh_failed { v.text("refresh-error", "The latest refresh was not accepted; the previous comparison baseline was retained.", ui.StyleId.none()) }
         if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
-        if s.events.len() == 0u64 {
+        if s.events.len() == 0u64 && s.wmi_events.len() == 0u64 {
             if s.event_capture_failed {
                 v.text("empty", "No event records were added because the latest comparison failed.", ui.StyleId.none())
             } else if s.compared_snapshots == 0u64 {
@@ -1269,7 +1286,25 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.text("activity-scope", "Only process changes between successful snapshots are recorded. File, registry, UDP, IPv6 and per-connection events are not collected.", ui.StyleId.none())
+        if s.wmi_events.len() > 0u64 {
+            v.text("wmi-event-title", "WMI PROCESS START / STOP EVENTS · PROVIDER TIME", ui.StyleId.none())
+            v.scroll("wmi-activity-list", ui.Box { h: .Fixed(190.0), gap: 8.0 }) { mut v =>
+                for i in 0u64..s.wmi_events.len() {
+                    let event = s.wmi_events[s.wmi_events.len() - 1u64 - i]
+                    let event_time = process_event_time(event)
+                    v.row_ix(i, ui.Box { h: .Fixed(62.0), gap: 3.0 }) { mut v =>
+                        v.row("wmi-event-heading", ui.Box { gap: 10.0, h: .Fixed(22.0), align: .Center }) { mut v =>
+                            v.text("wmi-event-kind", if event.kind == 1u32 { "PROCESS STARTED" } else { "PROCESS STOPPED" }, ui.StyleId.none())
+                            v.text("wmi-event-name", "Process name not retained", ui.StyleId.none())
+                        }
+                        v.text("wmi-event-pid", "PID ${event.pid} · PPID ${event.parent_pid}", ui.StyleId.none())
+                        v.text("wmi-event-time", if event_time == "" { "WMI event time unavailable" } else { "Event time UTC: ${event_time}" }, ui.StyleId.none())
+                        v.text("wmi-event-identity", "Best-effort PID attribution · process creation FILETIME unavailable", ui.StyleId.none())
+                    }
+                }
+            }
+        }
+        v.text("activity-scope", "Manual snapshot deltas and WMI process notifications are separate sources. WMI coverage depends on the local provider and account permissions; no file/registry/UDP/IPv6/per-connection events are collected.", ui.StyleId.none())
     }
 }
 fn policy_decision_text(decision: appisolation.policy.Decision) -> str {
