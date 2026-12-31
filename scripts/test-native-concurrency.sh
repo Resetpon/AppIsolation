@@ -8,6 +8,7 @@ OUT="${TMPDIR:-/tmp}/appisolation-observed-event-concurrency-tests"
   -std=c11 -O2 -Wall -Wextra -Werror -pedantic -pthread \
   -I"$ROOT/native" \
   "$ROOT/native/observed_event_queue.c" \
+  "$ROOT/native/observed_event_pipeline.c" \
   "$ROOT/tests/native/observed_event_queue_concurrency_tests.c" \
   -o "$OUT"
 "$OUT"
