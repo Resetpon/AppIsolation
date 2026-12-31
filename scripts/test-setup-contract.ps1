@@ -55,7 +55,7 @@ $checks = @(
     @{ Name = 'Redacts account and computer identifiers in setup logs'; Passed = ($collector.Contains('USERPROFILE') -and $collector.Contains('USERDOMAIN') -and $collector.Contains('COMPUTERNAME')) }
     @{ Name = 'Does not enumerate the process environment into diagnostics'; Passed = ($collector -notmatch 'Get-ChildItem\s+Env:') }
     @{ Name = 'Build uses fail-fast native command execution'; Passed = ($build.Contains('Invoke-CheckedNative') -and $build.Contains('$LASTEXITCODE')) }
-    @{ Name = 'Build refreshes machine/user PATH and includes the standard LLVM directory before resolving Clang'; Passed = ($build.Contains('function Refresh-ToolchainPath') -and $build.Contains("Join-Path $env:ProgramFiles 'LLVM\\bin'") -and ($build.IndexOf('Refresh-ToolchainPath') -lt $build.IndexOf('$clangCommand = Get-Command clang'))) }
+    @{ Name = 'Build refreshes machine/user PATH and includes the standard LLVM directory before resolving Clang'; Passed = ($build.Contains('function Refresh-ToolchainPath') -and $build.Contains("Join-Path $env:ProgramFiles 'LLVM\bin'") -and ($build.IndexOf('Refresh-ToolchainPath') -lt $build.IndexOf('$clangCommand = Get-Command clang'))) }
     @{ Name = 'Build runs Blood check, tests, lint and Windows build'; Passed = ($build.Contains("'check'") -and $build.Contains("'test'") -and $build.Contains("'lint'") -and $build.Contains("'build'")) }
     @{ Name = 'Build compiles the native WMI smoke harness'; Passed = $build.Contains('build-wmi-process-source-smoke.ps1') }
     @{ Name = 'WMI smoke harness checks a 12-child parallel burst'; Passed = ($wmiSmoke.Contains('#define TEST_CHILD_COUNT 12u') -and $wmiSmoke.Contains('AI_EVENT_PROCESS_START') -and $wmiSmoke.Contains('AI_EVENT_PROCESS_STOP')) }
