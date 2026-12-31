@@ -46,7 +46,7 @@ SHA-256 описывает файл, который находится по ук
 
 Скрипт выполняет переносимые C-тесты, blood check, blood test, blood lint и собирает dist\\AppIsolation.exe.
 
-Подробности: [план разработки](docs/ROADMAP.md), [модель безопасности](docs/SECURITY_MODEL.md), [стратегия тестирования](docs/TESTING.md), [архитектура сбора событий](docs/EVENT_COLLECTION_ARCHITECTURE.md).
+Подробности: [план разработки](docs/ROADMAP.md), [модель безопасности](docs/SECURITY_MODEL.md), [стратегия тестирования](docs/TESTING.md), [архитектура сбора событий](docs/EVENT_COLLECTION_ARCHITECTURE.md), [исследование источников ETW и ограничений прав](docs/PROCESS_ETW_SOURCE_RESEARCH.md).
 
 ## Принципы
 
