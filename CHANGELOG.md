@@ -7,6 +7,7 @@
 - Validate Windows 11 x64, 64-bit PowerShell, Clang 16+, the MSVC x64 compiler and the Windows 11 SDK 26100 (including headers and x64 libraries). Automatically add the SDK component when an existing Visual Studio installation is missing it.
 - Add static PowerShell setup-contract checks, a double-click `INSTALL_WINDOWS.bat` launcher and safe repository-update guards that verify the expected origin and a clean worktree before branch changes.
 - Preserve transient PATH entries when refreshing the session environment and use collision-resistant support ZIP names.
+- Refresh the inherited machine/user PATH before probing existing tools, so an already-installed LLVM under `C:\Program Files\LLVM\bin` is reused instead of triggering a redundant WinGet install attempt.
 - Add a redacted support ZIP containing system/tool versions, Git branch/commit/status, setup transcript and native WMI smoke-test JSON; ignore local diagnostics in Git.
 
 ## Unreleased — Experimental opt-in WMI process source
