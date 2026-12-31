@@ -109,6 +109,8 @@ static void test_all_supported_event_sources_correlate(void) {
     ai_process_record row = make_row(900u, 900001u, AI_PROCESS_IDENTITY_CAPTURED);
     ai_observed_event snapshot = make_event(900u, 900001u);
     snapshot.source = AI_EVENT_SOURCE_PROCESS_SNAPSHOT;
+    ai_observed_event wmi = make_event(900u, 900001u);
+    wmi.source = AI_EVENT_SOURCE_PROCESS_WMI;
 
     ai_observed_event file = make_event(900u, 900001u);
     file.kind = AI_EVENT_FILE_WRITE;
@@ -130,6 +132,8 @@ static void test_all_supported_event_sources_correlate(void) {
 
     size_t index = SIZE_MAX;
     assert(ai_process_correlate_event(&snapshot, &row, 1u, &index) == AI_PROCESS_CORRELATION_VERIFIED);
+    assert(index == 0u);
+    assert(ai_process_correlate_event(&wmi, &row, 1u, &index) == AI_PROCESS_CORRELATION_VERIFIED);
     assert(index == 0u);
     assert(ai_process_correlate_event(&file, &row, 1u, &index) == AI_PROCESS_CORRELATION_VERIFIED);
     assert(index == 0u);
