@@ -80,6 +80,18 @@ Investigate Win32_ProcessStartTrace / Win32_ProcessStopTrace through a read-only
 
 WMI is a research candidate, not an implemented fallback. If it cannot satisfy least-privilege requirements, the product retains snapshot-based observation for users without authorized ETW access.
 
+## Reproducible standard-user WMI probe
+
+A one-shot Windows PowerShell 5.1 diagnostic is available at `scripts/probe-wmi-process-events.ps1`:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\probe-wmi-process-events.ps1
+```
+
+Run it from a **non-elevated** PowerShell window on the target Windows 11 machine. It starts separate `Win32_ProcessStartTrace` and `Win32_ProcessStopTrace` subscriptions, launches a short-lived child process, waits for records with that exact PID, stops both subscriptions and prints a JSON result. The script does not change privileges, groups, services, registry settings or local security policy. Its `administrator_role_detected` field helps identify whether the test was actually run in an administrative token.
+
+A passing one-shot result proves only that this account could subscribe and observe this test process during that run. It does not establish complete delivery, bounded latency under load, absence of dropped events, correct process identity across PID reuse, or suitability for a permanent provider. A failed run should be retained with its JSON error and Windows build for diagnosis; do not automatically fall back to elevation.
+
 ## Go/no-go sequence
 
 1. Add a privilege probe and source status reporting without changing privileges.
