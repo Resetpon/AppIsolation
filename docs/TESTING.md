@@ -43,7 +43,7 @@ The WMI feasibility probe at `scripts/probe-wmi-process-events.ps1` is a manual 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\probe-wmi-process-events.ps1
 ```
 
-It checks subscription startup and process start/stop records for one short-lived child process, then stops and disposes both watchers. The output includes the current identity, whether the token is in the Administrators role, the sample PID and a JSON result. It does not elevate or modify system configuration. This script has not been executed on a real Windows 11 standard-user account in this development environment; a passing run on a user's machine is required before marking WMI feasibility verified.
+It checks subscription startup and process start/stop records for one short-lived child process, then stops and disposes both watchers. The output includes the current identity, whether the token is in the Administrators role, the sample PID and a JSON result. It does not elevate or modify system configuration. A user-run test on a real non-elevated Windows 11 account failed at the first subscription with ManagementStatus=AccessDenied. This is a negative result for that account and machine, not a universal Windows limitation. A passing run on an account where subscription is authorized is still required before marking WMI feasibility verified.
 
 
 For an end-to-end check of the actual native WMI worker (rather than the .NET WMI probe), use a **non-elevated** Windows PowerShell 5.1 console:
