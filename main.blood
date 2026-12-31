@@ -294,6 +294,15 @@ fn save_settings_to_paths(
     policy: appisolation.policy.Policy,
     profiles: [AppPolicyProfile],
 ) -> bool needs { std.sys.Fs } {
+    if !valid_saved_settings(SETTINGS_SCHEMA_VERSION, profiles) { return false }
+    let saved = SavedSettings {
+        schema_version: SETTINGS_SCHEMA_VERSION,
+        global_policy: policy,
+        app_profiles: copy_app_profiles(profiles),
+    }
+    let encoded = std.json.encode(saved)
+    if encoded.len() > SETTINGS_MAX_BYTES { return false }
+
     let directory_ready = try {
         std.sys.Fs.make_dir_all(directory)?
         true
@@ -314,13 +323,6 @@ fn save_settings_to_paths(
         }
         .None => ()
     }
-
-    let saved = SavedSettings {
-        schema_version: SETTINGS_SCHEMA_VERSION,
-        global_policy: policy,
-        app_profiles: copy_app_profiles(profiles),
-    }
-    let encoded = std.json.encode(saved)
     try {
         std.sys.Fs.write(primary_path, std.bytes.of_str(encoded))?
         true
