@@ -361,10 +361,15 @@ int main(void) {
     const int passed = observations.child_count == TEST_CHILD_COUNT
         && observed_exits == TEST_CHILD_COUNT
         && all_children_observed(&observations)
+        && source_state == AI_SOURCE_RUNNING
         && observations.queue_error == 0u
+        && malformed_events == 0u
         && source_dropped == 0u
+        && queue_status == AI_EVENT_QUEUE_OK
         && metrics_status == AI_EVENT_PIPELINE_OK
         && metrics.dropped_records == 0u
+        && metrics.invalid_records == 0u
+        && metrics.duplicate_sequences == 0u
         && stopped;
 
     if (!stopped) {
@@ -382,7 +387,7 @@ int main(void) {
     print_result(
         passed && destroy_status == AI_EVENT_PIPELINE_OK,
         &observations, source_state, events_seen, malformed_events,
-        source_dropped, &metrics, (uint32_t)start_status, win32_error, hresult,
+        source_dropped, &metrics, (uint32_t)snapshot_status, win32_error, hresult,
         observations.queue_error != 0u ? observations.queue_error
             : (queue_status != 0u ? queue_status : (uint32_t)destroy_status)
     );
