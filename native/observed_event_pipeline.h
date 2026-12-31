@@ -18,7 +18,8 @@ typedef enum ai_event_pipeline_status {
     AI_EVENT_PIPELINE_OUT_OF_MEMORY = 2u,
     AI_EVENT_PIPELINE_TOO_MANY_CONTEXTS = 3u,
     AI_EVENT_PIPELINE_QUEUE_INIT_FAILED = 4u,
-    AI_EVENT_PIPELINE_INVALID_HANDLE = 5u
+    AI_EVENT_PIPELINE_INVALID_HANDLE = 5u,
+    AI_EVENT_PIPELINE_ATOMICS_UNSUPPORTED = 6u
 } ai_event_pipeline_status;
 
 /* The returned 64-bit value is an opaque token, never a pointer, and stale
