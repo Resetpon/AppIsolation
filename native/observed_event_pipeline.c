@@ -4,46 +4,81 @@
 #include <stdlib.h>
 #include <stdint.h>
 
-#define AI_EVENT_PIPELINE_MAGIC UINT64_C(0x41504950454C494E)
+#define AI_EVENT_PIPELINE_RESERVED_HANDLE UINT64_MAX
 
 typedef struct ai_event_pipeline_context {
-    uint64_t magic;
     ai_event_queue queue;
     ai_event_queue_slot *slots;
     uint8_t *storage;
 } ai_event_pipeline_context;
 
-static atomic_uint ai_event_pipeline_active_contexts = ATOMIC_VAR_INIT(0u);
+/* Registry lookups keep opaque handles independent from allocation addresses.
+ * Create/destroy are serialized on the controller thread; producer/consumer
+ * operations only read the published registry entry. */
+static atomic_uint_fast64_t ai_event_pipeline_handles[AI_EVENT_PIPELINE_MAX_CONTEXTS] = {
+    ATOMIC_VAR_INIT(0u), ATOMIC_VAR_INIT(0u),
+    ATOMIC_VAR_INIT(0u), ATOMIC_VAR_INIT(0u)
+};
+static _Atomic(uintptr_t) ai_event_pipeline_contexts[AI_EVENT_PIPELINE_MAX_CONTEXTS] = {
+    ATOMIC_VAR_INIT(0u), ATOMIC_VAR_INIT(0u),
+    ATOMIC_VAR_INIT(0u), ATOMIC_VAR_INIT(0u)
+};
+static atomic_uint_fast64_t ai_event_pipeline_next_handle = ATOMIC_VAR_INIT(1u);
 
-static int ai_event_pipeline_reserve_context(void) {
-    unsigned current = atomic_load_explicit(
-        &ai_event_pipeline_active_contexts, memory_order_relaxed
+static uint64_t ai_event_pipeline_allocate_handle(void) {
+    uint_fast64_t current = atomic_load_explicit(
+        &ai_event_pipeline_next_handle, memory_order_relaxed
     );
-    while (current < AI_EVENT_PIPELINE_MAX_CONTEXTS) {
+    while (current < (uint_fast64_t)AI_EVENT_PIPELINE_RESERVED_HANDLE) {
         if (atomic_compare_exchange_weak_explicit(
-            &ai_event_pipeline_active_contexts, &current, current + 1u,
-            memory_order_acq_rel, memory_order_relaxed
+            &ai_event_pipeline_next_handle, &current, current + 1u,
+            memory_order_relaxed, memory_order_relaxed
         )) {
-            return 1;
+            return (uint64_t)current;
         }
     }
-    return 0;
+    return 0u;
 }
 
-static void ai_event_pipeline_release_context(void) {
-    (void)atomic_fetch_sub_explicit(
-        &ai_event_pipeline_active_contexts, 1u, memory_order_release
-    );
+static size_t ai_event_pipeline_reserve_slot(void) {
+    for (size_t index = 0u; index < AI_EVENT_PIPELINE_MAX_CONTEXTS; ++index) {
+        uint_fast64_t expected = 0u;
+        if (atomic_compare_exchange_strong_explicit(
+            &ai_event_pipeline_handles[index],
+            &expected,
+            (uint_fast64_t)AI_EVENT_PIPELINE_RESERVED_HANDLE,
+            memory_order_acq_rel,
+            memory_order_relaxed
+        )) {
+            return index;
+        }
+    }
+    return AI_EVENT_PIPELINE_MAX_CONTEXTS;
 }
 
-/* Handles are created internally and must not be forged or reused after destroy.
- * Destroy is forbidden until the producer and consumer have both stopped. */
-static ai_event_pipeline_context *ai_event_pipeline_resolve(uint64_t handle) {
-    if (handle == 0u || sizeof(uintptr_t) > sizeof(uint64_t)) return NULL;
-    ai_event_pipeline_context *context =
-        (ai_event_pipeline_context *)(uintptr_t)handle;
-    if (context->magic != AI_EVENT_PIPELINE_MAGIC) return NULL;
-    return context;
+static void ai_event_pipeline_release_reserved_slot(size_t index) {
+    atomic_store_explicit(&ai_event_pipeline_contexts[index], (uintptr_t)0u, memory_order_relaxed);
+    atomic_store_explicit(&ai_event_pipeline_handles[index], 0u, memory_order_release);
+}
+
+static ai_event_pipeline_context *ai_event_pipeline_resolve(
+    uint64_t handle, size_t *slot_out
+) {
+    if (handle == 0u || handle == AI_EVENT_PIPELINE_RESERVED_HANDLE) return NULL;
+    for (size_t index = 0u; index < AI_EVENT_PIPELINE_MAX_CONTEXTS; ++index) {
+        const uint_fast64_t published_handle = atomic_load_explicit(
+            &ai_event_pipeline_handles[index], memory_order_acquire
+        );
+        if (published_handle == (uint_fast64_t)handle) {
+            const uintptr_t address = atomic_load_explicit(
+                &ai_event_pipeline_contexts[index], memory_order_acquire
+            );
+            if (address == (uintptr_t)0u) return NULL;
+            if (slot_out != NULL) *slot_out = index;
+            return (ai_event_pipeline_context *)address;
+        }
+    }
+    return NULL;
 }
 
 uint64_t ai_event_pipeline_create(
@@ -61,7 +96,8 @@ uint64_t ai_event_pipeline_create(
         return 0u;
     }
 
-    if (!ai_event_pipeline_reserve_context()) {
+    const size_t slot_index = ai_event_pipeline_reserve_slot();
+    if (slot_index == AI_EVENT_PIPELINE_MAX_CONTEXTS) {
         *status_out = AI_EVENT_PIPELINE_TOO_MANY_CONTEXTS;
         return 0u;
     }
@@ -69,7 +105,7 @@ uint64_t ai_event_pipeline_create(
     ai_event_pipeline_context *context =
         (ai_event_pipeline_context *)calloc(1u, sizeof(*context));
     if (context == NULL) {
-        ai_event_pipeline_release_context();
+        ai_event_pipeline_release_reserved_slot(slot_index);
         *status_out = AI_EVENT_PIPELINE_OUT_OF_MEMORY;
         return 0u;
     }
@@ -82,7 +118,7 @@ uint64_t ai_event_pipeline_create(
         free(context->storage);
         free(context->slots);
         free(context);
-        ai_event_pipeline_release_context();
+        ai_event_pipeline_release_reserved_slot(slot_index);
         *status_out = AI_EVENT_PIPELINE_OUT_OF_MEMORY;
         return 0u;
     }
@@ -100,27 +136,42 @@ uint64_t ai_event_pipeline_create(
         free(context->storage);
         free(context->slots);
         free(context);
-        ai_event_pipeline_release_context();
+        ai_event_pipeline_release_reserved_slot(slot_index);
         *status_out = AI_EVENT_PIPELINE_QUEUE_INIT_FAILED;
         return 0u;
     }
 
-    context->magic = AI_EVENT_PIPELINE_MAGIC;
+    const uint64_t handle = ai_event_pipeline_allocate_handle();
+    if (handle == 0u) {
+        free(context->storage);
+        free(context->slots);
+        free(context);
+        ai_event_pipeline_release_reserved_slot(slot_index);
+        *status_out = AI_EVENT_PIPELINE_OUT_OF_MEMORY;
+        return 0u;
+    }
+
+    atomic_store_explicit(
+        &ai_event_pipeline_contexts[slot_index], (uintptr_t)context, memory_order_relaxed
+    );
+    atomic_store_explicit(
+        &ai_event_pipeline_handles[slot_index], (uint_fast64_t)handle, memory_order_release
+    );
     *status_out = AI_EVENT_PIPELINE_OK;
-    return (uint64_t)(uintptr_t)context;
+    return handle;
 }
 
 ai_event_pipeline_status ai_event_pipeline_destroy(uint64_t handle) {
-    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle);
+    size_t slot_index = AI_EVENT_PIPELINE_MAX_CONTEXTS;
+    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle, &slot_index);
     if (context == NULL) return AI_EVENT_PIPELINE_INVALID_HANDLE;
 
-    /* The API contract requires the producer/consumer to be stopped first. */
-    context->magic = 0u;
-    context->queue.initialized = 0u;
+    /* The caller must have stopped/joined the producer and stopped the consumer. */
+    atomic_store_explicit(&ai_event_pipeline_handles[slot_index], 0u, memory_order_release);
+    atomic_store_explicit(&ai_event_pipeline_contexts[slot_index], (uintptr_t)0u, memory_order_release);
     free(context->storage);
     free(context->slots);
     free(context);
-    ai_event_pipeline_release_context();
     return AI_EVENT_PIPELINE_OK;
 }
 
@@ -130,7 +181,7 @@ ai_event_queue_status ai_event_pipeline_push(
     const void *payload,
     size_t payload_length
 ) {
-    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle);
+    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle, NULL);
     if (context == NULL) return AI_EVENT_QUEUE_INVALID_ARGUMENT;
     return ai_event_queue_push(&context->queue, event, payload, payload_length);
 }
@@ -144,7 +195,7 @@ ai_event_queue_status ai_event_pipeline_pop_batch(
     size_t *event_count_out,
     size_t *payload_bytes_out
 ) {
-    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle);
+    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle, NULL);
     if (context == NULL) {
         if (event_count_out != NULL) *event_count_out = 0u;
         if (payload_bytes_out != NULL) *payload_bytes_out = 0u;
@@ -166,7 +217,7 @@ ai_event_pipeline_status ai_event_pipeline_get_metrics(
     ai_event_queue_metrics *metrics_out
 ) {
     if (metrics_out == NULL) return AI_EVENT_PIPELINE_INVALID_ARGUMENT;
-    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle);
+    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle, NULL);
     if (context == NULL) {
         *metrics_out = (ai_event_queue_metrics){0};
         return AI_EVENT_PIPELINE_INVALID_HANDLE;
