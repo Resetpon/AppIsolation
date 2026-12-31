@@ -77,22 +77,22 @@ uint32_t ai_etw_access_probe(
     if (status != AI_ETW_PROBE_OK) return status;
 
     status = ai_check_well_known_membership(
-        WinBuiltinPerfLoggingUsersSid, is_performance_log_user, (DWORD *)win32_error
+        WinBuiltinPerfLoggingUsersSid, is_performance_log_user, win32_error
     );
     if (status != AI_ETW_PROBE_OK) goto fail;
 
     status = ai_check_well_known_membership(
-        WinLocalSystemSid, is_local_system, (DWORD *)win32_error
+        WinLocalSystemSid, is_local_system, win32_error
     );
     if (status != AI_ETW_PROBE_OK) goto fail;
 
     status = ai_check_well_known_membership(
-        WinLocalServiceSid, is_local_service, (DWORD *)win32_error
+        WinLocalServiceSid, is_local_service, win32_error
     );
     if (status != AI_ETW_PROBE_OK) goto fail;
 
     status = ai_check_well_known_membership(
-        WinNetworkServiceSid, is_network_service, (DWORD *)win32_error
+        WinNetworkServiceSid, is_network_service, win32_error
     );
     if (status != AI_ETW_PROBE_OK) goto fail;
 
