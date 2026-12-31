@@ -41,6 +41,7 @@ $checks = @(
     @{ Name = 'Build compiles the native WMI smoke harness'; Passed = $build.Contains('build-wmi-process-source-smoke.ps1') }
     @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
     @{ Name = 'README documents the full bootstrap command'; Passed = ($readme.Contains('scripts\setup-windows.ps1') -and $readme.Contains('scripts\collect-support-bundle.ps1')) }
+    @{ Name = 'Existing repository bootstrap verifies origin and refuses dirty worktrees'; Passed = ($readme.Contains('remote get-url origin') -and $readme.Contains('status --porcelain') -and $readme.Contains('unexpected Git origin')) }
     @{ Name = 'Local diagnostics are excluded from Git'; Passed = $gitIgnore.Contains('diagnostics/') }
     @{ Name = 'Double-click installer delegates to the canonical setup script'; Passed = ($installBat.Contains('setup-windows.ps1') -and $installBat.Contains('-ExecutionPolicy Bypass') -and $installBat.Contains('%ERRORLEVEL%')) }
 )
