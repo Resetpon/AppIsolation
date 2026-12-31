@@ -17,7 +17,7 @@ Package {
         }
     ]
     ffi: Ffi {
-        symbols: ["ai_process_count", "ai_process_snapshot", "ai_process_diff", "ai_process_tcp_counts", "ai_process_inspect", "ai_established_tcp_count", "ai_file_inspect", "ai_observed_event_validate", "ai_event_queue_init", "ai_event_queue_push", "ai_event_queue_pop", "ai_event_queue_get_metrics", "ai_process_correlate_event"]
+        symbols: ["ai_process_count", "ai_process_snapshot", "ai_process_diff", "ai_process_tcp_counts", "ai_process_inspect", "ai_established_tcp_count", "ai_file_inspect", "ai_observed_event_validate", "ai_event_queue_init", "ai_event_queue_push", "ai_event_queue_pop", "ai_event_queue_pop_batch", "ai_event_queue_get_metrics", "ai_process_correlate_event"]
         windows: Link {
             c_sources: ["native/windows_probe.c", "native/file_identity.c", "native/observed_event_queue.c", "native/process_event_correlation.c"]
             libs: ["iphlpapi", "bcrypt", "wintrust", "crypt32"]
