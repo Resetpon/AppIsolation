@@ -47,7 +47,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [ ] Add per-source lifecycle diagnostics and bounded Activity timeline.
 - [ ] Connect validated observations to policy dry-run only.
 
-The native queue, batch ABI and single-snapshot correlation helper are tested low-level prototypes only. The ETW token-membership diagnostic is read-only and reports eligibility hints; it does not start a session. These foundations are compiled into the Windows target, but there are no ETW/WMI source adapters and current application monitoring is unchanged. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md) and [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md).
+The native source lifecycle helper is a tested state-machine primitive only; it does not own provider resources or collect events. The native queue, batch ABI and single-snapshot correlation helper are tested low-level prototypes only. The ETW token-membership diagnostic is read-only and reports eligibility hints; it does not start a session. These foundations are compiled into the Windows target, but there are no ETW/WMI source adapters and current application monitoring is unchanged. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md) and [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md).
 
 ## 0.3.x — Rules and user decisions
 
