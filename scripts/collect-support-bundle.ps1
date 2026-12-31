@@ -16,16 +16,16 @@ $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $admin = ([Security.Principal.WindowsPrincipal]::new(
     [Security.Principal.WindowsIdentity]::GetCurrent()
 )).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$vswherePath = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\\Installer\\vswhere.exe'
+$vswherePath = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vsInstallPath = $null
 if (Test-Path -LiteralPath $vswherePath) {
     $vsInstallPath = (& $vswherePath -latest -products '*' -requires Microsoft.VisualStudio.Workload.VCTools -property installationPath 2>$null | Select-Object -First 1)
 }
-$sdkIncludePath = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\\10\\Include'
+$sdkIncludePath = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
 $sdk26100 = @()
 if (Test-Path -LiteralPath $sdkIncludePath) {
     $sdk26100 = @(Get-ChildItem -LiteralPath $sdkIncludePath -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^10\\.0\\.26100\\.' } |
+        Where-Object { $_.Name -match '^10\.0\.26100\.' } |
         Select-Object -ExpandProperty Name)
 }
 
@@ -77,7 +77,7 @@ $setupLog = Join-Path $diagnosticsDir 'setup.log'
 if (Test-Path -LiteralPath $setupLog) {
     $content = Get-Content -LiteralPath $setupLog -Raw
     if ($env:USERDOMAIN -and $env:USERNAME) {
-        $domainIdentity = $env:USERDOMAIN + '\\' + $env:USERNAME
+        $domainIdentity = $env:USERDOMAIN + '\' + $env:USERNAME
         $content = $content.Replace($domainIdentity, '<USER>')
     }
     if ($env:USERPROFILE) { $content = $content.Replace($env:USERPROFILE, '%USERPROFILE%') }
