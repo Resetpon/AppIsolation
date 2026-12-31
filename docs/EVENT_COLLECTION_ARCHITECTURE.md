@@ -1,6 +1,6 @@
 # Event collection architecture
 
-Status: design specification, portable C queue/bridge and Blood batch transfer for manual process-snapshot deltas. No ETW/WMI provider collector or real-time operating-system event source is implemented.
+Status: design specification, portable C queue/bridge, Blood transfer for manual process-snapshot deltas and an experimental opt-in WMI process-start/stop adapter. The WMI worker is integrated and compiles in the Windows target, but runtime access, delivery completeness and shutdown still require a non-elevated Windows 11 validation run. No ETW, file or registry provider collector is implemented.
 
 ## 1. Current baseline
 
@@ -15,7 +15,7 @@ The 0.3.2-dev application currently:
 
 The current `ProcessEvent` structure remains process-specific for UI display and retains executable basename plus formatted detection time. A separate normalized observation model is used for queue transfer; the two representations are kept distinct.
 
-The native layer defines a versioned pointer-free event header, typed payload variants and a caller-allocated SPSC byte-ring queue. A C-owned opaque-handle bridge contains all queue allocations and C11 atomics behind a 64-bit token. Blood now normalizes the existing manual process-snapshot deltas into `PROCESS_SNAPSHOT` records, pushes them through this bridge, drains them in batches of at most 256 and retains a separate bounded normalized-event history. The original process-specific history remains available for display names and refresh-detection times. Numeric UTC FILETIME and QPC timestamps are captured by the native snapshot comparator. A separate pure-C correlation helper is not yet called by the UI. A controller-thread-owned source lifecycle state machine validates Disabled / Starting / Running / Degraded / Stopping / Failed transitions and restart generations; a failed source must pass through stop/cleanup before restart. No ETW/WMI event provider is connected. Activity continues to label manual snapshot coverage separately from unavailable provider sources.
+The native layer defines a versioned pointer-free event header, typed payload variants and a caller-allocated SPSC byte-ring queue. A C-owned opaque-handle bridge contains all queue allocations and C11 atomics behind a 64-bit token. Blood normalizes manual process-snapshot deltas into `PROCESS_SNAPSHOT` records and drains them in batches of at most 256. The opt-in WMI adapter starts a dedicated COM MTA worker with separate start/stop subscriptions, finite 50-ms `Next` calls, a per-session source sequence and an independent `PROCESS_WMI` queue. The worker retains only PID, parent PID, provider time and stop status; it deliberately does not collect command lines, executable names or a process creation FILETIME. Queue-full and malformed records are counted and move source status to Degraded. Stop signals the worker, waits for COM teardown and leaves the queue alive until the UI drains remaining records and destroys it. The original manual-snapshot display history remains separate. The WMI adapter compiles and its event normalizer is covered by portable tests, but runtime WMI behavior has not yet been validated on a non-elevated Windows 11 account. A separate pure-C correlation helper is not yet called by the UI. The source lifecycle helper remains a controller-thread-owned state-machine primitive; it is not the WMI worker's resource manager. ETW, file and registry providers are not connected.
 
 ## 2. Goals and non-goals
 
@@ -86,7 +86,7 @@ The native prototype defines schema version 1 with a fixed-width, pointer-free h
 | operation_status | Provider operation result/status when available |
 | payload_type / payload_length | Typed payload discriminator and byte length |
 
-The supported source values include Process ETW, File ETW, Registry ETW, Network and Process Snapshot. The last source is used by the current Blood transfer path; the first four describe provider/source categories, but their live collectors are not implemented. The initial payload variants are:
+The supported source values include Process ETW, File ETW, Registry ETW, Network, Process Snapshot and Process WMI. Process Snapshot is used by the manual-delta path; Process WMI is used by the experimental WMI worker. The ETW/file/registry/network provider categories are schema reservations only; their live collectors are not implemented. The initial payload variants are:
 
 - **Process ETW / process snapshot:** no variable payload in the current ABI; process start/stop metadata is carried in the fixed header. `PROCESS_SNAPSHOT` identifies deltas inferred from two manual snapshots and must not be reported as ETW. Full image path remains a later privacy-reviewed addition.
 - **File:** UTF-16LE path bytes without a trailing NUL, with file operation represented by the closed event-kind enum.
@@ -131,7 +131,7 @@ See [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md) for the doc
 
 ### Process lifecycle
 
-First test whether WMI process-start/stop notifications work reliably under a standard user. Separately prototype a privilege-gated ETW process lifecycle adapter for users whose token is already authorized. Keep the existing manual snapshot as a reconciliation/fallback mechanism. Compare provider observations with snapshots only as a consistency check; do not present snapshot differences as exact event times.
+An opt-in WMI process-start/stop worker is now implemented. It uses a dedicated COM MTA thread, two semisynchronous WQL subscriptions and finite `IEnumWbemClassObject::Next` waits. Its output enters a dedicated `PROCESS_WMI` SPSC queue; the Activity thread drains at most 256 events per refresh and explicitly stops/joins the worker before draining the final queue and freeing it. The worker uses only fields needed for process lifecycle metadata and does not collect CommandLine or ProcessName. The design is experimental until a real, non-elevated Windows 11 run verifies permissions, delivery under rapid churn, queue-loss reporting and stop/restart behavior. Separately prototype a privilege-gated ETW process lifecycle adapter only for users whose token is already authorized. Keep manual snapshots as reconciliation/fallback and never present their differences as provider event times.
 
 The adapter must report session start/stop failures, lost buffers, malformed records and unsupported event versions. ETW absence or loss means reduced coverage, not zero activity.
 
@@ -232,9 +232,11 @@ Portable tests validate the native queue and validator logic, but they do not pr
 4. [x] Add a bounded native batch-dequeue ABI with partial-batch and retry semantics.
 5. [x] Document ETW permission boundaries and the WMI alternative for standard-user investigation.
 6. [x] Add a read-only token-membership probe for ETW session eligibility; it does not change privileges or start a session.
-7. [ ] Verify WMI process start/stop notifications under a standard Windows 11 user account.
+7. [x] Implement an opt-in WMI process start/stop worker and bounded queue integration in Activity; unit-test event normalization and compile the COM worker in Windows CI.
+8. [ ] Verify WMI permissions, delivery/loss under rapid churn and clean shutdown on a non-elevated Windows 11 account.
 8. [x] Transfer manual process-snapshot deltas through the native queue into a bounded normalized Blood history using batches of at most 256 records.
-9. [ ] Add live ETW/WMI source adapters and feed their events through the same bridge.
+9. [ ] Add an opt-in ETW process lifecycle adapter only for already-authorized tokens.
+10. [ ] Add independent file and registry sources with explicit coverage and privilege limitations.
 9. [ ] Add an opt-in ETW process lifecycle adapter only for tokens already authorized to control the selected session.
 10. [ ] Add per-source diagnostics and a bounded Activity timeline.
 11. [ ] Prototype file and registry sources separately, with explicit coverage and privilege limitations.
