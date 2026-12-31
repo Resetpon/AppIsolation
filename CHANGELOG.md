@@ -15,7 +15,7 @@
 - Drop newest records on capacity exhaustion and expose queued counts/bytes, dropped/invalid/duplicate-sequence counters and high-water marks.
 - Reject queue initialization on targets where the required 64-bit atomics are not lock-free, preserving the nonblocking SPSC contract.
 - Add portable C regression coverage for payload validation, count/byte limits, ring wraparound, buffer-too-small retry and source/session mismatch.
-- Keep the queue isolated from the running app: no ETW adapters, Blood bridge, Activity integration, or policy enforcement is added in this change.
+- Compile the queue and correlation helper as part of the Windows target; the Blood UI does not call them and no ETW adapters, Activity integration or policy enforcement is added.
 
 ## 0.3.2-dev — Durable local settings and recovery
 
