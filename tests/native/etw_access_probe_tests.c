@@ -6,6 +6,15 @@
 #include <string.h>
 
 static uint32_t g_memberships;
+static DWORD g_last_error;
+
+void SetLastError(DWORD error) {
+    g_last_error = error;
+}
+
+DWORD GetLastError(void) {
+    return g_last_error;
+}
 static WELL_KNOWN_SID_TYPE g_fail_create_type = 0u;
 static WELL_KNOWN_SID_TYPE g_fail_check_type = 0u;
 
