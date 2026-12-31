@@ -95,6 +95,11 @@ uint64_t ai_event_pipeline_create(
         || storage_capacity > AI_EVENT_QUEUE_MAX_BYTES) {
         return 0u;
     }
+    if (!atomic_is_lock_free(&ai_event_pipeline_handles[0])
+        || !atomic_is_lock_free(&ai_event_pipeline_contexts[0])) {
+        *status_out = AI_EVENT_PIPELINE_ATOMICS_UNSUPPORTED;
+        return 0u;
+    }
 
     const size_t slot_index = ai_event_pipeline_reserve_slot();
     if (slot_index == AI_EVENT_PIPELINE_MAX_CONTEXTS) {
