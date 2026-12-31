@@ -81,6 +81,11 @@ try {
         throw 'WinGet was not found. Install or update Microsoft App Installer from the Microsoft Store, then reopen PowerShell.'
     }
 
+    # The current PowerShell process may not have inherited a newly installed LLVM PATH.
+    # Refresh before probing commands so an existing C:\Program Files\LLVM install is reused.
+    Refresh-ProcessPath
+
+
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         Invoke-WingetInstall -PackageId 'Git.Git'
         Refresh-ProcessPath
