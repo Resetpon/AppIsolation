@@ -744,6 +744,116 @@ fn append_process_event_history(
     }
 }
 
+fn normalized_event_to_process_event(event: ObservedEvent) -> ProcessEvent needs { WinProbe } {
+    let detected_at: Vec<u16> = Vec.with_capacity(25u64)
+    for _i in 0u64..25u64 { detected_at.push(0u16) }
+    let format_status = WinProbe.format_utc_filetime(
+        event.observed_utc_100ns,
+        mut detected_at,
+    )
+    ProcessEvent {
+        kind: event.kind.to_u32(),
+        pid: event.pid,
+        parent_pid: event.parent_pid,
+        identity_status: if event.attribution == 2u32 { 1u32 } else { 0u32 },
+        creation_time_100ns: event.process_creation_time_100ns,
+        image_name: [0u16; 260],
+        detected_at_utc: if format_status == 0u32 { detected_at.to_array<25>() } else { [0u16; 25] },
+        detected_at_utc_100ns: event.observed_utc_100ns,
+        detected_qpc: event.observed_qpc,
+    }
+}
+
+fn drain_wmi_event_queue(queue_handle: u64, requested_capacity: u64) -> WmiEventBatch needs { EventPipeline, WinProbe } {
+    if queue_handle == 0u64 || requested_capacity == 0u64 {
+        return WmiEventBatch { status: 1u32 }
+    }
+    let capacity = std.num.min(
+        requested_capacity,
+        OBSERVED_EVENT_QUEUE_RECORD_CAPACITY.to_u64(),
+    )
+    let rows: Vec<ObservedEvent> = Vec.with_capacity(capacity)
+    for _i in 0u64..capacity {
+        rows.push(blank_observed_event())
+    }
+    let empty_payload: Vec<u8> = Vec.new()
+    let received: u64 = 0u64
+    let payload_bytes: u64 = 0u64
+    let pop_status = EventPipeline.pop_batch(
+        queue_handle,
+        mut rows,
+        capacity,
+        mut empty_payload,
+        0u64,
+        mut received,
+        mut payload_bytes,
+    )
+    if pop_status == 1u32 {
+        return WmiEventBatch { status: 0u32 }
+    }
+    if pop_status != 0u32 || payload_bytes != 0u64 || received > capacity {
+        return WmiEventBatch { status: pop_status }
+    }
+
+    let display_rows: Vec<ProcessEvent> = Vec.with_capacity(received)
+    for i in 0u64..received {
+        display_rows.push(normalized_event_to_process_event(rows[i]))
+    }
+    WmiEventBatch {
+        normalized_rows: move rows,
+        display_rows: move display_rows,
+        stored: received,
+        batches: if received > 0u64 { 1u64 } else { 0u64 },
+        status: 0u32,
+    }
+}
+
+fn append_wmi_event_batch(mut s: State, batch: WmiEventBatch) -> State {
+    if batch.status != 0u32 {
+        s.wmi_last_queue_status = batch.status
+        s.normalized_pipeline_last_status = batch.status
+        return s
+    }
+    if batch.stored == 0u64 {
+        return s
+    }
+
+    let normalized_history = append_normalized_event_history(
+        s.normalized_events.view_of(),
+        batch.normalized_rows.view_of(),
+        batch.stored,
+    )
+    s.normalized_events = move normalized_history.rows
+    s.normalized_event_history_pruned =
+        s.normalized_event_history_pruned + normalized_history.pruned
+    s.normalized_event_total = s.normalized_event_total + batch.stored
+    s.normalized_pipeline_batches = s.normalized_pipeline_batches + batch.batches
+    s.normalized_pipeline_last_status = 0u32
+
+    let display_history = append_process_event_history(
+        s.wmi_events.view_of(),
+        batch.display_rows.view_of(),
+        batch.stored,
+    )
+    s.wmi_events = move display_history.rows
+    s.wmi_event_history_pruned = s.wmi_event_history_pruned + display_history.pruned
+    s.wmi_event_total = s.wmi_event_total + batch.stored
+    s.wmi_last_queue_status = 0u32
+    s
+}
+
+fn wmi_source_status_text(state: u32) -> str {
+    match state {
+        0u32 => "Disabled",
+        1u32 => "Starting",
+        2u32 => "Running",
+        3u32 => "Degraded · some observations may be missing",
+        4u32 => "Stopping",
+        5u32 => "Failed",
+        _ => "Unknown state",
+    }
+}
+
 fn process_event_name(event: ProcessEvent) -> str {
     let length: u64 = 0u64
     while length < 260u64 && event.image_name[length] != 0u16 { length += 1u64 }
