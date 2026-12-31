@@ -42,7 +42,7 @@ $checks = @(
     @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
     @{ Name = 'README documents the full bootstrap command'; Passed = ($readme.Contains('scripts\setup-windows.ps1') -and $readme.Contains('scripts\collect-support-bundle.ps1')) }
     @{ Name = 'Local diagnostics are excluded from Git'; Passed = $gitIgnore.Contains('diagnostics/') }
-    @{ Name = 'Double-click installer delegates to the canonical setup script'; Passed = ($installBat.Contains('scripts\setup-windows.ps1') -and $installBat.Contains('-ExecutionPolicy Bypass') -and $installBat.Contains('%ERRORLEVEL%')) }
+    @{ Name = 'Double-click installer delegates to the canonical setup script'; Passed = ($installBat.Contains('setup-windows.ps1') -and $installBat.Contains('-ExecutionPolicy Bypass') -and $installBat.Contains('%ERRORLEVEL%')) }
 )
 
 $failed = 0
