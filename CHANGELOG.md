@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — WMI diagnostic precision
+
+- Report the exact stage of WMI preflight failure, exception types, signed/hex HRESULT and ManagementStatus when available.
+- Extend Windows setup contract checks for stage-specific WMI diagnostics.
+- Record the observed non-elevated Windows 11 Access Denied result without generalizing it to all Windows installations or weakening local security.
+
 ## Unreleased — Portable Blood CPU target
 
 - Default the canonical Windows build script to Blood's `generic` CPU target when `BLOOD_CPU` is unset, avoiding host-specific instruction selection on older or less common CPUs.

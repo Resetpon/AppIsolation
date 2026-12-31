@@ -68,6 +68,31 @@ function Wait-ForMatchingProcessEvent {
     }
 }
 
+function Get-WmiExceptionDetails {
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Exception]$Exception
+    )
+
+    $baseException = $Exception.GetBaseException()
+    $hresult = [BitConverter]::ToUInt32(
+        [BitConverter]::GetBytes([int]$baseException.HResult), 0
+    )
+    $managementStatus = $null
+    if ($Exception -is [System.Management.ManagementException]) {
+        $managementStatus = [string]$Exception.ErrorCode
+    }
+
+    return [ordered]@{
+        exception_type       = $Exception.GetType().FullName
+        base_exception_type  = $baseException.GetType().FullName
+        message              = $baseException.Message
+        hresult_signed       = [int]$baseException.HResult
+        hresult_hex          = ('0x{0:X8}' -f $hresult)
+        management_status    = $managementStatus
+    }
+}
+
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $isAdministrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -80,11 +105,15 @@ $stopSubscriptionStarted = $false
 $startResult = $null
 $stopResult = $null
 $failure = $null
+$failureStage = $null
+$failureDetails = $null
+$currentStage = 'Load System.Management'
 $childPid = [uint32]0
 
 try {
     Add-Type -AssemblyName System.Management
 
+    $currentStage = 'Create WMI scope and event watchers'
     $scope = [System.Management.ManagementScope]::new('\\.\root\CIMV2')
     $startQuery = [System.Management.WqlEventQuery]::new('SELECT * FROM Win32_ProcessStartTrace')
     $stopQuery = [System.Management.WqlEventQuery]::new('SELECT * FROM Win32_ProcessStopTrace')
@@ -94,12 +123,16 @@ try {
     $startWatcher.Options.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
     $stopWatcher.Options.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
 
-    # Start both subscriptions before creating the test process.
+    # Keep the two permission boundaries separate in the diagnostic output.
+    $currentStage = 'Start Win32_ProcessStartTrace subscription'
     $startWatcher.Start()
     $startSubscriptionStarted = $true
+
+    $currentStage = 'Start Win32_ProcessStopTrace subscription'
     $stopWatcher.Start()
     $stopSubscriptionStarted = $true
 
+    $currentStage = 'Launch short-lived test process'
     $processInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $processInfo.FileName = $env:ComSpec
     $processInfo.Arguments = '/d /c "ping -n 3 127.0.0.1 > nul"'
@@ -114,27 +147,66 @@ try {
         throw 'The short-lived test process did not exit within 10 seconds.'
     }
 
+    $currentStage = 'Wait for matching Win32_ProcessStartTrace event'
     $startResult = Wait-ForMatchingProcessEvent -Watcher $startWatcher -ExpectedProcessId $childPid -TimeoutSeconds $TimeoutSeconds
+    if (-not $startResult.observed) {
+        throw 'No matching process-start event was observed before the timeout.'
+    }
+
+    $currentStage = 'Wait for matching Win32_ProcessStopTrace event'
     $stopResult = Wait-ForMatchingProcessEvent -Watcher $stopWatcher -ExpectedProcessId $childPid -TimeoutSeconds $TimeoutSeconds
+    if (-not $stopResult.observed) {
+        throw 'No matching process-stop event was observed before the timeout.'
+    }
 }
 catch {
-    $failure = $_.Exception.Message
+    $failureStage = $currentStage
+    $failureDetails = Get-WmiExceptionDetails -Exception $_.Exception
+    $failure = $failureDetails.message
 }
 finally {
     if ($null -ne $child) { $child.Dispose() }
 
     if ($null -ne $startWatcher) {
         if ($startSubscriptionStarted) {
-            try { $startWatcher.Stop() } catch { if ($null -eq $failure) { $failure = $_.Exception.Message } }
+            try { $currentStage = 'Stop Win32_ProcessStartTrace subscription'; $startWatcher.Stop() }
+            catch {
+                if ($null -eq $failure) {
+                    $failureStage = $currentStage
+                    $failureDetails = Get-WmiExceptionDetails -Exception $_.Exception
+                    $failure = $failureDetails.message
+                }
+            }
         }
-        try { $startWatcher.Dispose() } catch { if ($null -eq $failure) { $failure = $_.Exception.Message } }
+        try { $startWatcher.Dispose() }
+        catch {
+            if ($null -eq $failure) {
+                $failureStage = 'Dispose Win32_ProcessStartTrace watcher'
+                $failureDetails = Get-WmiExceptionDetails -Exception $_.Exception
+                $failure = $failureDetails.message
+            }
+        }
     }
 
     if ($null -ne $stopWatcher) {
         if ($stopSubscriptionStarted) {
-            try { $stopWatcher.Stop() } catch { if ($null -eq $failure) { $failure = $_.Exception.Message } }
+            try { $currentStage = 'Stop Win32_ProcessStopTrace subscription'; $stopWatcher.Stop() }
+            catch {
+                if ($null -eq $failure) {
+                    $failureStage = $currentStage
+                    $failureDetails = Get-WmiExceptionDetails -Exception $_.Exception
+                    $failure = $failureDetails.message
+                }
+            }
         }
-        try { $stopWatcher.Dispose() } catch { if ($null -eq $failure) { $failure = $_.Exception.Message } }
+        try { $stopWatcher.Dispose() }
+        catch {
+            if ($null -eq $failure) {
+                $failureStage = 'Dispose Win32_ProcessStopTrace watcher'
+                $failureDetails = Get-WmiExceptionDetails -Exception $_.Exception
+                $failure = $failureDetails.message
+            }
+        }
     }
 }
 
@@ -149,6 +221,12 @@ $result = [ordered]@{
     sample_process_id           = $childPid
     start_event                 = $startResult
     stop_event                  = $stopResult
+    failure_stage              = $failureStage
+    failure_exception_type      = if ($null -ne $failureDetails) { $failureDetails.exception_type } else { $null }
+    failure_base_exception_type = if ($null -ne $failureDetails) { $failureDetails.base_exception_type } else { $null }
+    failure_hresult_signed      = if ($null -ne $failureDetails) { $failureDetails.hresult_signed } else { $null }
+    failure_hresult_hex         = if ($null -ne $failureDetails) { $failureDetails.hresult_hex } else { $null }
+    failure_management_status   = if ($null -ne $failureDetails) { $failureDetails.management_status } else { $null }
     setup_or_cleanup_error      = $failure
     passed                      = (
         $null -eq $failure -and

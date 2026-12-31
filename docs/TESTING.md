@@ -58,6 +58,17 @@ The ETW research document records the Windows session-control permission boundar
 
 The shim does not validate the Windows SDK ABI, Windows linker behavior or live Windows runtime behavior.
 
+## Observed WMI runtime validation
+
+A non-elevated Windows 11 user run executed both manual WMI diagnostics:
+
+- scripts/probe-wmi-process-events.ps1 failed at the first ManagementEventWatcher.Start() call for Win32_ProcessStartTrace; both subscription flags remained false and no child process was created.
+- scripts/test-wmi-process-source.ps1 compiled the native harness, then the native worker failed with HRESULT 0x80041003 (WBEM_E_ACCESS_DENIED). It created zero children and observed zero events.
+- These results establish that WMI process-event subscriptions were denied for that account on that machine. They do not prove a universal Windows 11 restriction or identify the exact WMI security descriptor responsible.
+- The native worker's compile and Blood integration remain build-verified, not runtime-verified. WMI must stay experimental and unavailable on this machine; manual Toolhelp snapshots remain usable.
+
+The .NET preflight now emits failure_stage, exception types, HRESULT in signed and hexadecimal form, and ManagementStatus where available. This narrows future diagnosis without changing privileges or machine configuration.
+
 ## Windows integration checks
 
 Before the Blood checks and build, the Windows script runs `scripts/test-powershell.ps1`, which parses every `scripts/*.ps1` file with the PowerShell language parser, and `scripts/test-setup-contract.ps1`, which checks the pinned compiler, WinGet package IDs, Windows 11 SDK/MSVC requirements, fail-fast build steps, non-elevated WMI guard, README bootstrap instructions and diagnostic privacy/redaction expectations. These are syntax and source-contract checks: they verify the bootstrap refuses unexpected Git origins and dirty worktrees, and that the batch launcher delegates to the canonical setup script. They do not execute the dependency installation sequence or validate WMI permissions.

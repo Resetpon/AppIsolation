@@ -80,6 +80,16 @@ The opt-in WMI worker is implemented using Win32_ProcessStartTrace / Win32_Proce
 
 An experimental WMI process-start/stop worker is now implemented as an opt-in source. It uses `Win32_ProcessStartTrace` and `Win32_ProcessStopTrace` through a dedicated COM MTA worker and feeds a separate bounded `PROCESS_WMI` queue. This is not yet a verified standard-user fallback: permissions, completeness, loss under churn and shutdown must be validated on a non-elevated Windows 11 account. If it cannot meet least-privilege requirements, manual snapshots remain available.
 
+## Observed Windows 11 diagnostic result
+
+A user-run validation on a Windows 11 machine under a non-elevated account produced the following results:
+
+- The .NET preflight failed while calling ManagementEventWatcher.Start() for the first Win32_ProcessStartTrace subscription. Neither start nor stop subscription was established; no sample child process was launched.
+- The native COM worker smoke test failed before creating its 12 child processes. It reported HRESULT 0x80041003 (WBEM_E_ACCESS_DENIED), source state Failed, and zero events.
+- The native worker's current status ABI does not expose the exact internal WMI operation that returned the HRESULT. The .NET probe likewise previously reported only the generic Start exception. The enhanced probe below now records the failing stage, exception types, HRESULT and ManagementStatus when available.
+
+This is evidence that WMI process-event subscription was denied for that account on that machine. It is not evidence that every standard Windows account or every Windows 11 installation is denied, and it does not identify a specific namespace ACL or system policy. No permissions, groups, services or security settings were changed. Manual process snapshots remain the available observation path on that machine.
+
 ## Reproducible standard-user WMI probe
 
 A one-shot Windows PowerShell 5.1 diagnostic is available at `scripts/probe-wmi-process-events.ps1`. The app also contains an opt-in WMI COM worker with separate start/stop subscriptions, a bounded `PROCESS_WMI` queue, best-effort PID attribution, counters and joined shutdown. The worker deliberately does not capture ProcessName or CommandLine. Its code compiles in Windows CI and the pure-C normalizer is unit-tested. A native smoke harness is available at `scripts/test-wmi-process-source.ps1`; it builds the actual WMI worker, starts it, launches a short-lived child and verifies start/stop notifications for that PID. CI compiles but does not execute this harness. Run both diagnostics from a real non-elevated Windows 11 session; neither runtime check has yet been performed in this development environment. The independent PowerShell diagnostic command is:
@@ -96,10 +106,10 @@ A passing one-shot result proves only that this account could subscribe and obse
 
 1. [x] Add a privilege probe and source status reporting without changing privileges.
 2. [x] Add a repeatable PowerShell WMI subscription diagnostic with exact-PID event checks.
-3. [ ] Run the diagnostic from a non-elevated Windows 11 standard-user account and retain the JSON result.
+3. [x] Run the .NET preflight from a non-elevated Windows 11 account; the first process-start subscription was denied with Access Denied. This records a negative feasibility result for that account, not a universal Windows limitation.
 4. [x] Implement an opt-in WMI COM worker and bounded process event queue; compile it in Windows CI.
 5. [x] Add a native child-process smoke harness and non-elevated PowerShell runner; compile the harness in Windows CI.
-6. [ ] Run the native smoke harness from a non-elevated Windows 11 account and retain the JSON result; then test rapid churn, queue drops, cancellation, stop timeout and restart.
+6. [x] Run the native smoke harness from a non-elevated Windows 11 account; it failed before child creation with HRESULT 0x80041003 (WBEM_E_ACCESS_DENIED). [ ] Validate rapid churn, queue drops, cancellation, stop timeout and restart on an account where subscription is authorized.
 7. [ ] Separately prototype the documented ETW provider only for already-authorized users.
 8. [ ] Validate ETW event payload versions, child PID extraction, timestamp context, Process Start Key semantics and provider-loss reporting on Windows 11.
 9. [ ] Enable any collector as a supported feature only after bounded queue, worker shutdown, standard-user behavior and load tests pass.

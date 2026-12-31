@@ -6,13 +6,14 @@ $setupPath = Join-Path $PSScriptRoot 'setup-windows.ps1'
 $buildPath = Join-Path $PSScriptRoot 'build.ps1'
 $collectorPath = Join-Path $PSScriptRoot 'collect-support-bundle.ps1'
 $wmiTestPath = Join-Path $PSScriptRoot 'test-wmi-process-source.ps1'
+$wmiProbePath = Join-Path $PSScriptRoot 'probe-wmi-process-events.ps1'
 $wmiBuildPath = Join-Path $PSScriptRoot 'build-wmi-process-source-smoke.ps1'
 $wmiSmokePath = Join-Path $root 'tests/windows/wmi_process_source_smoke_test.c'
 $readmePath = Join-Path $root 'README.ru.md'
 $gitIgnorePath = Join-Path $root '.gitignore'
 $installBatPath = Join-Path $root 'INSTALL_WINDOWS.bat'
 
-foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $wmiBuildPath, $readmePath, $gitIgnorePath, $installBatPath, $wmiSmokePath)) {
+foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $wmiProbePath, $wmiBuildPath, $readmePath, $gitIgnorePath, $installBatPath, $wmiSmokePath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Setup contract test prerequisite is missing: $path"
     }
@@ -22,6 +23,7 @@ $setup = Get-Content -LiteralPath $setupPath -Raw
 $build = Get-Content -LiteralPath $buildPath -Raw
 $collector = Get-Content -LiteralPath $collectorPath -Raw
 $wmiTest = Get-Content -LiteralPath $wmiTestPath -Raw
+$wmiProbe = Get-Content -LiteralPath $wmiProbePath -Raw
 $wmiBuild = Get-Content -LiteralPath $wmiBuildPath -Raw
 $wmiSmoke = Get-Content -LiteralPath $wmiSmokePath -Raw
 $readme = Get-Content -LiteralPath $readmePath -Raw
@@ -63,6 +65,8 @@ $checks = @(
     @{ Name = 'Build compiles the native WMI smoke harness'; Passed = $build.Contains('build-wmi-process-source-smoke.ps1') }
     @{ Name = 'WMI smoke harness checks a 12-child parallel burst'; Passed = ($wmiSmoke.Contains('#define TEST_CHILD_COUNT 12u') -and $wmiSmoke.Contains('AI_EVENT_PROCESS_START') -and $wmiSmoke.Contains('AI_EVENT_PROCESS_STOP')) }
     @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
+    @{ Name = 'WMI preflight reports the exact failing stage'; Passed = ($wmiProbe.Contains('failure_stage') -and $wmiProbe.Contains('Start Win32_ProcessStartTrace subscription') -and $wmiProbe.Contains('Start Win32_ProcessStopTrace subscription')) }
+    @{ Name = 'WMI preflight reports HRESULT and ManagementStatus diagnostics'; Passed = ($wmiProbe.Contains('failure_hresult_hex') -and $wmiProbe.Contains('failure_management_status') -and $wmiProbe.Contains('Get-WmiExceptionDetails')) }
     @{ Name = 'WMI smoke build initializes the MSVC x64 environment before invoking Clang'; Passed = ($wmiBuild.Contains('VsDevCmd.bat') -and $wmiBuild.Contains('-host_arch=x64 -arch=x64') -and $wmiBuild.Contains("'INCLUDE', 'LIB'")) }
     @{ Name = 'README documents the full bootstrap command'; Passed = ($readme.Contains('scripts\setup-windows.ps1') -and $readme.Contains('scripts\collect-support-bundle.ps1')) }
     @{ Name = 'Existing repository bootstrap verifies origin and refuses dirty worktrees'; Passed = ($readme.Contains('remote get-url origin') -and $readme.Contains('status --porcelain') -and $readme.Contains('unexpected Git origin')) }
