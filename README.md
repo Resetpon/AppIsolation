@@ -43,7 +43,7 @@ See docs/ROADMAP.md, docs/SECURITY_MODEL.md, docs/WINDOWS_SECURITY_PRIMITIVES.md
 ## Technology and build
 
 - Blood 0.0.28 for application logic, policy and native UI.
-- C / Win32 for the narrow native bridge and portable queue prototype.
+- C / Win32 for the narrow native bridge and bounded event queue; manual process-snapshot deltas use the normalized queue path.
 - Windows SDK Toolhelp32, IP Helper owner-PID TCP tables, CNG BCrypt, WinTrust and Crypt32 APIs.
 
 Windows 11 x64 requirements: Blood 0.0.28, Clang 16+, lld-link.exe, Visual Studio Build Tools with C++ workload and Windows SDK.
