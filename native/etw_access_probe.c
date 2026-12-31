@@ -5,7 +5,7 @@
 static uint32_t ai_check_well_known_membership(
     WELL_KNOWN_SID_TYPE sid_type,
     uint32_t *is_member,
-    DWORD *error_out
+    uint32_t *error_out
 ) {
     BYTE sid_storage[SECURITY_MAX_SID_SIZE];
     DWORD sid_size = (DWORD)sizeof(sid_storage);
@@ -18,7 +18,7 @@ static uint32_t ai_check_well_known_membership(
     *error_out = ERROR_SUCCESS;
 
     if (!CreateWellKnownSid(sid_type, NULL, (PSID)sid_storage, &sid_size)) {
-        *error_out = GetLastError();
+        *error_out = (uint32_t)GetLastError();
         return AI_ETW_PROBE_CHECK_FAILED;
     }
     if (!CheckTokenMembership(NULL, (PSID)sid_storage, &member)) {
@@ -72,7 +72,7 @@ uint32_t ai_etw_access_probe(
     }
 
     uint32_t status = ai_check_well_known_membership(
-        WinBuiltinAdministratorsSid, is_administrator, (DWORD *)win32_error
+        WinBuiltinAdministratorsSid, is_administrator, win32_error
     );
     if (status != AI_ETW_PROBE_OK) return status;
 
