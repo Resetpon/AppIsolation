@@ -58,7 +58,7 @@ Queue memory is allocated by the caller before collection starts. Push/pop perfo
 
 The prototype is bounded by both record count and retained bytes: maximum 4,096 records, maximum 8 MiB, and maximum 64 KiB payload per event. When full, the producer drops the newest event, increments the drop counter and continues. It exposes current occupancy, high-water marks, invalid-record count and duplicate/regressed source-sequence count. The source sequence must increase strictly within a single source-session ID. Provider-reported lost-buffer counts and source lifecycle failures must be added by the future adapters; queue-level drop counts do not account for provider loss before ingestion.
 
-The current queue is only a tested native primitive. It is not linked into Blood, has no batch-transfer ABI, is not connected to the Activity page and does not collect ETW or other operating-system events.
+The current queue is only a tested native primitive compiled into the Windows target. Blood does not call it; it has no batch-transfer ABI, is not connected to the Activity page and does not collect ETW or other operating-system events.
 
 Batch transfer from native code to Blood should use a fixed maximum batch size. The UI consumes batches on its normal event/update path; it must not poll at a high frequency. A collector failure is isolated to that source and reported as degraded coverage.
 
