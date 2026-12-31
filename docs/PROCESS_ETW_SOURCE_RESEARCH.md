@@ -1,6 +1,6 @@
 # Process ETW source feasibility
 
-Status: ETW source research and permission decision. This document does not implement an ETW session. An experimental WMI process-start/stop worker is implemented separately in `native/wmi_process_source.c`; it remains unverified on a real non-elevated Windows 11 account.
+Status: ETW source research and permission decision. This document does not implement an ETW session. An experimental WMI process-start/stop worker is implemented separately in `native/wmi_process_source.c`; a real non-elevated Windows 11 attempt on one account was denied before event delivery, so successful runtime behavior remains unverified.
 
 ## Candidate event source
 
