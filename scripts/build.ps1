@@ -16,7 +16,10 @@ if ($bloodVersion -notmatch '(?<![0-9.])v?0\.0\.28(?![0-9.])') {
 }
 Write-Host '== Resolve and lock Blood dependencies =='
 blood pkg lock
-Write-Host '== Portable native bridge tests =='
+Write-Host '== PowerShell syntax tests ==' 
+& (Join-Path $PSScriptRoot 'test-powershell.ps1')
+
+Write-Host '== Portable native bridge tests ==' 
 if ((Get-Command bash -ErrorAction SilentlyContinue) -and (Get-Command cc -ErrorAction SilentlyContinue)) {
     bash ./scripts/test-native.sh
 } else {
