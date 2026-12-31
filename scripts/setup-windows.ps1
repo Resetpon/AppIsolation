@@ -166,9 +166,6 @@ try {
         Remove-Item -LiteralPath $expectedExe -Force
     }
     & (Join-Path $PSScriptRoot 'build.ps1')
-    if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-        throw "Build script returned exit code $LASTEXITCODE."
-    }
     if (-not (Test-Path -LiteralPath $expectedExe -PathType Leaf)) {
         throw 'Build finished without creating dist\AppIsolation.exe.'
     }
@@ -182,7 +179,8 @@ try {
     Write-Host 'The WMI runtime smoke test is intentionally not run here. Run it later from a NORMAL, non-elevated PowerShell session.'
 } catch {
     $exitCode = 1
-    Write-Error $_
+    Write-Host "SETUP FAILED: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ($_ | Out-String)
 } finally {
     try { Stop-Transcript | Out-Null } catch { }
 }
