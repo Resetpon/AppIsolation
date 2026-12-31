@@ -2,9 +2,14 @@
 
 ## Unreleased — Event queue and process correlation foundation
 
-- Add a pure-C process-event correlation helper that requires exact PID + creation FILETIME equality for verified attribution.
+- Add a pure-C process-event correlation helper that validates normalized event header/source-kind pairing and requires exact PID + creation FILETIME equality for verified attribution.
 - Reject conflicting creation times as PID reuse, mark PID-only or incomplete-identity matches best-effort, and refuse duplicate-PID ambiguity.
-- Add portable regression tests for exact matches, PID reuse, missing identity, missing/zero PID, duplicate PID and invalid arguments.\n- Add a bounded batch-dequeue ABI that returns ordered event headers and concatenated payloads, preserving the first non-fitting event for retry.\n- Test batch ordering, event-capacity limits, payload concatenation, partial results and retry behavior.\n- Add an Ubuntu pthread stress test for one-producer/one-consumer ordering and concurrent metrics reads over 200,000 records.\n- Clamp approximate concurrent occupancy metrics to queue capacity to avoid impossible values during producer/consumer churn.
+- Add portable regression tests for exact matches, PID reuse, missing identity, missing/zero PID, duplicate PID and invalid arguments.
+- Add a bounded batch-dequeue ABI that returns ordered event headers and concatenated payloads, preserving the first non-fitting event for retry.
+- Test batch ordering, event-capacity limits, payload concatenation, partial results and retry behavior.
+- Add an Ubuntu pthread stress test for one-producer/one-consumer ordering and concurrent metrics reads over 200,000 records.
+- Clamp approximate concurrent occupancy metrics to queue capacity to avoid impossible values during producer/consumer churn.
+- Document ETW access restrictions and a standard-user WMI feasibility path; do not elevate, alter group membership or install a service automatically.
 - Keep correlation separate from the Blood application until bounded event transfer and lifecycle handling are implemented.
 
 ## Bounded event queue foundation
