@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1-dev — Session-only application policy profiles
+
+- Add up to 128 in-memory application policy profiles.
+- Match profiles by exact executable path and SHA-256 calculated for the file on disk; do not use the volatile PID as identity.
+- Create or open a profile only after a successful Process Inspector and file hash result.
+- Seed new application profiles from the current global defaults; keep later profile edits separate.
+- Allow switching between global defaults and selected application profiles in the Rules page.
+- Add tests for exact path + digest matching and document that the digest does not identify bytes already loaded in process memory.
+- Keep settings session-only with no enforcement, event interception or persistent storage.
+
 ## 0.3.0-dev — Interactive policy preview
 
 - Connect the existing policy evaluator to the Rules page.
