@@ -367,8 +367,15 @@ void ai_event_queue_get_metrics(const ai_event_queue *queue, ai_event_queue_metr
     const uint64_t write_sequence = atomic_load_explicit(&queue->write_sequence, memory_order_acquire);
     const uint64_t read_bytes = atomic_load_explicit(&queue->read_bytes, memory_order_acquire);
     const uint64_t write_bytes = atomic_load_explicit(&queue->write_bytes, memory_order_acquire);
-    metrics_out->queued_records = write_sequence - read_sequence;
-    metrics_out->queued_bytes = write_bytes - read_bytes;
+    const uint64_t sampled_records = write_sequence - read_sequence;
+    const uint64_t sampled_bytes = write_bytes - read_bytes;
+    /* Metrics are an approximate concurrent snapshot: a fast consumer and
+     * producer can each advance between cursor loads. Clamp occupancy to the
+     * actual capacities so observers never see impossible values. */
+    metrics_out->queued_records = sampled_records > queue->slot_capacity
+        ? queue->slot_capacity : sampled_records;
+    metrics_out->queued_bytes = sampled_bytes > queue->storage_capacity
+        ? queue->storage_capacity : sampled_bytes;
     metrics_out->dropped_records = atomic_load_explicit(&queue->dropped_count, memory_order_relaxed);
     metrics_out->invalid_records = atomic_load_explicit(&queue->invalid_count, memory_order_relaxed);
     metrics_out->duplicate_sequences = atomic_load_explicit(&queue->duplicate_count, memory_order_relaxed);
