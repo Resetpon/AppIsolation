@@ -69,12 +69,31 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 }
 $repo = Join-Path $HOME 'AppIsolation'
 if (Test-Path (Join-Path $repo '.git')) {
+    $originUrl = (& git -C $repo remote get-url origin 2>$null | Out-String).Trim()
+    $allowedOrigins = @(
+        'https://github.com/Resetpon/AppIsolation'
+        'https://github.com/Resetpon/AppIsolation.git'
+        'git@github.com:Resetpon/AppIsolation'
+        'git@github.com:Resetpon/AppIsolation.git'
+    )
+    if ($LASTEXITCODE -ne 0 -or $allowedOrigins -notcontains $originUrl) {
+        throw "The existing AppIsolation folder has an unexpected Git origin ('$originUrl'). Move it aside or clone the official repository into a new folder."
+    }
+
+    $localChanges = (& git -C $repo status --porcelain --untracked-files=normal 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the existing repository status.' }
+    if ($localChanges) {
+        throw 'The existing AppIsolation repository has local changes. Commit or stash them before running the updater; no files were changed.'
+    }
+
     git -C $repo fetch origin
     if ($LASTEXITCODE -ne 0) { throw 'Git fetch failed.' }
     git -C $repo checkout feature/process-inventory-0.2.0
-    if ($LASTEXITCODE -ne 0) { throw 'Checkout failed. Commit or stash local changes and retry.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Checkout failed.' }
     git -C $repo pull --ff-only origin feature/process-inventory-0.2.0
     if ($LASTEXITCODE -ne 0) { throw 'Fast-forward update failed.' }
+} elseif (Test-Path -LiteralPath $repo) {
+    throw "The folder '$repo' already exists but is not a Git clone. Move it aside before installation."
 } else {
     git clone --branch feature/process-inventory-0.2.0 --single-branch https://github.com/Resetpon/AppIsolation.git $repo
     if ($LASTEXITCODE -ne 0) { throw 'Git clone failed.' }
