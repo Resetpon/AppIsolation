@@ -1,6 +1,6 @@
 #include "source_lifecycle.h"
 
-#include <limits.h>
+#include <stdint.h>
 
 static int ai_source_state_is_valid(uint32_t state) {
     return state <= AI_SOURCE_FAILED;
@@ -10,7 +10,7 @@ static ai_source_lifecycle_status ai_source_set_state(
     ai_source_lifecycle *lifecycle, uint32_t next_state, uint32_t error_code
 ) {
     if (lifecycle->transition_count == UINT64_MAX) {
-        return AI_SOURCE_LIFECYCLE_GENERATION_EXHAUSTED;
+        return AI_SOURCE_LIFECYCLE_COUNTER_EXHAUSTED;
     }
     lifecycle->state = next_state;
     lifecycle->last_error = error_code;
@@ -34,7 +34,7 @@ ai_source_lifecycle_status ai_source_lifecycle_start(ai_source_lifecycle *lifecy
         return AI_SOURCE_LIFECYCLE_INVALID_TRANSITION;
     }
     if (lifecycle->generation == UINT64_MAX) {
-        return AI_SOURCE_LIFECYCLE_GENERATION_EXHAUSTED;
+        return AI_SOURCE_LIFECYCLE_COUNTER_EXHAUSTED;
     }
     const ai_source_lifecycle_status status =
         ai_source_set_state(lifecycle, AI_SOURCE_STARTING, 0u);
