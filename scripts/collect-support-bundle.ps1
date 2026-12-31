@@ -6,7 +6,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $diagnosticsDir = Join-Path $root 'diagnostics'
 New-Item -ItemType Directory -Force -Path $diagnosticsDir | Out-Null
 
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $workDir = Join-Path $diagnosticsDir ("support-" + $stamp)
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 
