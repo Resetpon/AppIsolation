@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased — Bounded event queue foundation
+## Unreleased — Event queue and process correlation foundation
+
+- Add a pure-C process-event correlation helper that requires exact PID + creation FILETIME equality for verified attribution.
+- Reject conflicting creation times as PID reuse, mark PID-only or incomplete-identity matches best-effort, and refuse duplicate-PID ambiguity.
+- Add portable regression tests for exact matches, PID reuse, missing identity, missing/zero PID, duplicate PID and invalid arguments.
+- Keep correlation separate from the Blood application until bounded event transfer and lifecycle handling are implemented.
+
+## Bounded event queue foundation
 
 - Add a versioned, fixed-width, pointer-free native observation header for process, file, registry and network event kinds.
 - Validate source/session identity, monotonically increasing per-session sequence numbers, typed payloads, UTF-16LE paths and network endpoint payloads before enqueue.
