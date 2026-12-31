@@ -1456,7 +1456,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 pub fn main() -> u8 {
-    provide { WinProbe, EventPipeline, std.sys.Host } {
+    provide { WinProbe, EventPipeline, WmiProcessSource, std.sys.Host } {
         let inventory = collect_processes()
         let etw_access = collect_etw_access()
         let has_snapshot = !inventory.failed
@@ -1534,6 +1534,154 @@ pub fn main() -> u8 {
                             s.refresh_failed = false
                             s.event_capture_failed = false
                             s.details = ProcessDetails {}
+                        }
+
+                        if s.wmi_source_handle != 0u64 {
+                            let source_state: u32 = 0u32
+                            let source_win32_error: u32 = 0u32
+                            let source_hresult: i32 = 0i32
+                            let source_events_seen: u64 = 0u64
+                            let source_malformed: u64 = 0u64
+                            let source_queue_dropped: u64 = 0u64
+                            let source_queue_status: u32 = 0u32
+                            let source_status = WmiProcessSource.get_status(
+                                s.wmi_source_handle,
+                                mut source_state,
+                                mut source_win32_error,
+                                mut source_hresult,
+                                mut source_events_seen,
+                                mut source_malformed,
+                                mut source_queue_dropped,
+                                mut source_queue_status,
+                            )
+                            if source_status == 0u32 {
+                                s.wmi_source_state = source_state
+                                s.wmi_win32_error = source_win32_error
+                                s.wmi_hresult = source_hresult
+                                s.wmi_events_seen = source_events_seen
+                                s.wmi_malformed_events = source_malformed
+                                s.wmi_last_queue_status = source_queue_status
+                            } else {
+                                s.wmi_start_stop_status = source_status
+                            }
+
+                            let metrics: ObservedEventQueueMetrics = ObservedEventQueueMetrics {
+                                queued_records: 0u64,
+                                queued_bytes: 0u64,
+                                dropped_records: 0u64,
+                                invalid_records: 0u64,
+                                duplicate_sequences: 0u64,
+                                high_water_records: 0u64,
+                                high_water_bytes: 0u64,
+                            }
+                            if EventPipeline.get_metrics(s.wmi_queue_handle, mut metrics) == 0u32 {
+                                s.wmi_queue_dropped = metrics.dropped_records
+                            }
+                            let wmi_batch = drain_wmi_event_queue(
+                                s.wmi_queue_handle,
+                                OBSERVED_EVENT_TRANSFER_BATCH_CAPACITY,
+                            )
+                            if wmi_batch.status != 0u32 {
+                                s.normalized_pipeline_failures = s.normalized_pipeline_failures + 1u64
+                                s.normalized_pipeline_last_status = wmi_batch.status
+                                s.wmi_last_queue_status = wmi_batch.status
+                            } else {
+                                s = append_wmi_event_batch(move s, move wmi_batch)
+                            }
+                        }
+                    }
+                    .StartWmiSource => {
+                        if s.wmi_source_handle != 0u64 || s.wmi_queue_handle != 0u64 {
+                            s.wmi_start_stop_status = 1u32
+                        } else if s.wmi_session_counter == 18446744073709551615u64 {
+                            s.wmi_start_stop_status = 2u32
+                            s.wmi_source_state = 5u32
+                        } else {
+                            let session_id = s.wmi_session_counter + 1u64
+                            let queue_status: u32 = 0u32
+                            let queue_handle = EventPipeline.create(
+                                6u32,
+                                session_id,
+                                OBSERVED_EVENT_QUEUE_RECORD_CAPACITY,
+                                OBSERVED_EVENT_QUEUE_STORAGE_CAPACITY,
+                                mut queue_status,
+                            )
+                            if queue_handle == 0u64 {
+                                s.wmi_start_stop_status = queue_status
+                                s.wmi_source_state = 5u32
+                            } else {
+                                let source_handle: u64 = 0u64
+                                let win32_error: u32 = 0u32
+                                let hresult: i32 = 0i32
+                                let start_status = WmiProcessSource.start(
+                                    queue_handle,
+                                    mut source_handle,
+                                    mut win32_error,
+                                    mut hresult,
+                                )
+                                if start_status != 0u32 || source_handle == 0u64 {
+                                    let _destroy_status = EventPipeline.destroy(queue_handle)
+                                    s.wmi_start_stop_status = start_status
+                                    s.wmi_win32_error = win32_error
+                                    s.wmi_hresult = hresult
+                                    s.wmi_source_state = 5u32
+                                } else {
+                                    s.wmi_queue_handle = queue_handle
+                                    s.wmi_source_handle = source_handle
+                                    s.wmi_session_counter = session_id
+                                    s.wmi_source_state = 1u32
+                                    s.wmi_start_stop_status = 0u32
+                                    s.wmi_win32_error = 0u32
+                                    s.wmi_hresult = 0i32
+                                    s.wmi_events_seen = 0u64
+                                    s.wmi_malformed_events = 0u64
+                                    s.wmi_queue_dropped = 0u64
+                                    s.wmi_last_queue_status = 0u32
+                                }
+                            }
+                        }
+                    }
+                    .StopWmiSource => {
+                        if s.wmi_source_handle != 0u64 {
+                            let win32_error: u32 = 0u32
+                            let hresult: i32 = 0i32
+                            let stop_status = WmiProcessSource.stop(
+                                s.wmi_source_handle,
+                                5000u32,
+                                mut win32_error,
+                                mut hresult,
+                            )
+                            s.wmi_start_stop_status = stop_status
+                            s.wmi_win32_error = win32_error
+                            s.wmi_hresult = hresult
+                            if stop_status == 0u32 {
+                                s.wmi_source_handle = 0u64
+                                s.wmi_source_state = 0u32
+                            } else {
+                                s.wmi_source_state = 4u32
+                            }
+                        }
+
+                        if s.wmi_source_handle == 0u64 && s.wmi_queue_handle != 0u64 {
+                            let final_batch = drain_wmi_event_queue(
+                                s.wmi_queue_handle,
+                                OBSERVED_EVENT_QUEUE_RECORD_CAPACITY.to_u64(),
+                            )
+                            if final_batch.status == 0u32 {
+                                s = append_wmi_event_batch(move s, move final_batch)
+                                let destroy_status = EventPipeline.destroy(s.wmi_queue_handle)
+                                if destroy_status == 0u32 {
+                                    s.wmi_queue_handle = 0u64
+                                    s.wmi_source_state = 0u32
+                                    s.wmi_start_stop_status = 0u32
+                                } else {
+                                    s.wmi_start_stop_status = destroy_status
+                                    s.wmi_source_state = 4u32
+                                }
+                            } else {
+                                s.wmi_start_stop_status = final_batch.status
+                                s.wmi_source_state = 4u32
+                            }
                         }
                     }
                     .InspectProcess(pid) => {
