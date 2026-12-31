@@ -41,7 +41,7 @@ $arguments = @(
     '-Werror',
     '-I', (Join-Path $root 'native')
 )
-$arguments += $sourceFiles | ForEach-Object { Join-Path $root $_ }
+$arguments += @($sourceFiles | ForEach-Object { Join-Path $root $_ })
 $arguments += @(
     '-lole32',
     '-loleaut32',
