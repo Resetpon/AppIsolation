@@ -67,6 +67,7 @@ $checks = @(
     @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
     @{ Name = 'WMI preflight reports the exact failing stage'; Passed = ($wmiProbe.Contains('failure_stage') -and $wmiProbe.Contains('Start Win32_ProcessStartTrace subscription') -and $wmiProbe.Contains('Start Win32_ProcessStopTrace subscription')) }
     @{ Name = 'WMI preflight reports HRESULT and ManagementStatus diagnostics'; Passed = ($wmiProbe.Contains('failure_hresult_hex') -and $wmiProbe.Contains('failure_management_status') -and $wmiProbe.Contains('Get-WmiExceptionDetails')) }
+    @{ Name = 'WMI preflight preserves the original WaitForNextEvent exception'; Passed = ($wmiProbe.Contains('$Watcher.WaitForNextEvent()') -and -not $wmiProbe.Contains('$lastError = $_.Exception.Message')) }
     @{ Name = 'WMI smoke build initializes the MSVC x64 environment before invoking Clang'; Passed = ($wmiBuild.Contains('VsDevCmd.bat') -and $wmiBuild.Contains('-host_arch=x64 -arch=x64') -and $wmiBuild.Contains("'INCLUDE', 'LIB'")) }
     @{ Name = 'README documents the full bootstrap command'; Passed = ($readme.Contains('scripts\setup-windows.ps1') -and $readme.Contains('scripts\collect-support-bundle.ps1')) }
     @{ Name = 'Existing repository bootstrap verifies origin and refuses dirty worktrees'; Passed = ($readme.Contains('remote get-url origin') -and $readme.Contains('status --porcelain') -and $readme.Contains('unexpected Git origin')) }

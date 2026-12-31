@@ -31,16 +31,8 @@ function Wait-ForMatchingProcessEvent {
     )
 
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
-    $lastError = $null
-
     while ([DateTime]::UtcNow -lt $deadline) {
-        try {
-            $eventObject = $Watcher.WaitForNextEvent()
-        }
-        catch {
-            $lastError = $_.Exception.Message
-            break
-        }
+        $eventObject = $Watcher.WaitForNextEvent()
 
         $processId = Get-EventPropertyValue -EventObject $eventObject -Name 'ProcessID'
         if ($null -ne $processId -and [uint32]$processId -eq $ExpectedProcessId) {
@@ -64,7 +56,7 @@ function Wait-ForMatchingProcessEvent {
     return [ordered]@{
         observed   = $false
         process_id = $ExpectedProcessId
-        error      = $lastError
+        error      = 'No matching event was observed before the timeout.'
     }
 }
 
@@ -79,8 +71,17 @@ function Get-WmiExceptionDetails {
         [BitConverter]::GetBytes([int]$baseException.HResult), 0
     )
     $managementStatus = $null
-    if ($Exception -is [System.Management.ManagementException]) {
-        $managementStatus = [string]$Exception.ErrorCode
+    $managementException = $null
+    if ($Exception.GetType().FullName -eq 'System.Management.ManagementException') {
+        $managementException = $Exception
+    } elseif ($baseException.GetType().FullName -eq 'System.Management.ManagementException') {
+        $managementException = $baseException
+    }
+    if ($null -ne $managementException) {
+        $errorCodeProperty = $managementException.PSObject.Properties['ErrorCode']
+        if ($null -ne $errorCodeProperty) {
+            $managementStatus = [string]$errorCodeProperty.Value
+        }
     }
 
     return [ordered]@{
