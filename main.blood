@@ -82,6 +82,7 @@ struct ProcessEventBatch {
 struct NormalizedProcessEventBatch {
     rows: Vec<ObservedEvent> = [],
     stored: u64 = 0u64,
+    batches: u64 = 0u64,
     status: u32 = 0u32,
     failed: bool = false,
 }
@@ -536,7 +537,7 @@ fn normalize_process_event(event: ProcessEvent, session_id: u64, sequence: u64) 
     }
     ObservedEvent {
         schema_version: 1u16,
-        kind: if event.kind == 1u32 { 1u16 } else { 2u16 },
+        kind: if event.kind == 1u32 { 1u16 } else if event.kind == 2u32 { 2u16 } else { 0u16 },
         source: 5u32,
         source_session_id: session_id,
         source_event_id: 0u64,
@@ -561,7 +562,7 @@ fn transfer_process_events_to_native_pipeline(
     session_id: u64,
 ) -> NormalizedProcessEventBatch needs { EventPipeline } {
     if event_count == 0u64 {
-        return NormalizedProcessEventBatch { rows: [], stored: 0u64, status: 0u32, failed: false }
+        return NormalizedProcessEventBatch { rows: [], stored: 0u64, batches: 0u64, status: 0u32, failed: false }
     }
     let create_status: u32 = 0u32
     let handle = EventPipeline.create(
@@ -572,7 +573,7 @@ fn transfer_process_events_to_native_pipeline(
         mut create_status,
     )
     if handle == 0u64 {
-        return NormalizedProcessEventBatch { status: create_status, failed: true }
+        return NormalizedProcessEventBatch { status: create_status, batches: 0u64, failed: true }
     }
 
     let empty_payload: Vec<u8> = Vec.new()
@@ -583,7 +584,7 @@ fn transfer_process_events_to_native_pipeline(
         let push_status = EventPipeline.push(handle, single_event.view_of(), empty_payload.view_of(), 0u64)
         if push_status != 0u32 {
             let _destroy_status = EventPipeline.destroy(handle)
-            return NormalizedProcessEventBatch { status: push_status, failed: true }
+            return NormalizedProcessEventBatch { status: push_status, batches: 0u64, failed: true }
         }
     }
 
@@ -594,6 +595,7 @@ fn transfer_process_events_to_native_pipeline(
     }
     let payload_storage: Vec<u8> = Vec.new()
     let drained: u64 = 0u64
+    let drained_batches: u64 = 0u64
     while drained < event_count {
         let capacity = std.num.min(
             OBSERVED_EVENT_TRANSFER_BATCH_CAPACITY,
@@ -612,21 +614,23 @@ fn transfer_process_events_to_native_pipeline(
         )
         if pop_status != 0u32 || received == 0u64 || received != capacity || payload_bytes != 0u64 {
             let _destroy_status = EventPipeline.destroy(handle)
-            return NormalizedProcessEventBatch { status: if pop_status != 0u32 { pop_status } else { 7u32 }, failed: true }
+            return NormalizedProcessEventBatch { status: if pop_status != 0u32 { pop_status } else { 7u32 }, batches: drained_batches, failed: true }
         }
         for j in 0u64..received {
             output.push(batch_rows[j])
         }
         drained += received
+        drained_batches += 1u64
     }
 
     let destroy_status = EventPipeline.destroy(handle)
     if destroy_status != 0u32 {
-        return NormalizedProcessEventBatch { status: destroy_status, failed: true }
+        return NormalizedProcessEventBatch { status: destroy_status, batches: drained_batches, failed: true }
     }
     NormalizedProcessEventBatch {
         rows: move output,
         stored: drained,
+        batches: drained_batches,
         status: 0u32,
         failed: false,
     }
@@ -1332,7 +1336,7 @@ pub fn main() -> u8 {
                                     s.normalized_event_history_pruned =
                                         s.normalized_event_history_pruned + normalized_history.pruned
                                     s.normalized_event_total = s.normalized_event_total + normalized.stored
-                                    s.normalized_pipeline_batches = s.normalized_pipeline_batches + 1u64
+                                    s.normalized_pipeline_batches = s.normalized_pipeline_batches + normalized.batches
                                     s.normalized_pipeline_last_status = 0u32
                                 }
                                 let history = append_process_event_history(
