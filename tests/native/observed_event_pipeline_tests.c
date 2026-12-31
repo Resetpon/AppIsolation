@@ -11,7 +11,7 @@ static ai_observed_event make_event(uint64_t sequence) {
     memset(&event, 0, sizeof(event));
     event.schema_version = AI_OBSERVED_EVENT_SCHEMA_VERSION;
     event.kind = AI_EVENT_PROCESS_START;
-    event.source = AI_EVENT_SOURCE_PROCESS_ETW;
+    event.source = AI_EVENT_SOURCE_PROCESS_SNAPSHOT;
     event.source_session_id = TEST_SESSION;
     event.source_sequence = sequence;
     event.observed_utc_100ns = 133801234560000000ULL + sequence;
@@ -27,7 +27,7 @@ static ai_observed_event make_event(uint64_t sequence) {
 
 static uint64_t create_test_pipeline(uint32_t *status_out) {
     return ai_event_pipeline_create(
-        AI_EVENT_SOURCE_PROCESS_ETW, TEST_SESSION, 8u, 1024u, status_out
+        AI_EVENT_SOURCE_PROCESS_SNAPSHOT, TEST_SESSION, 8u, 1024u, status_out
     );
 }
 
