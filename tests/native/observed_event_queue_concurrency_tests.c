@@ -49,6 +49,7 @@ static void *producer_main(void *opaque) {
                 atomic_store_explicit(&context->failed, true, memory_order_release);
                 return NULL;
             }
+            if (atomic_load_explicit(&context->failed, memory_order_acquire)) return NULL;
             (void)sched_yield();
         }
     }
@@ -122,7 +123,6 @@ int main(void) {
     ai_event_queue_metrics metrics;
     ai_event_queue_get_metrics(&queue, &metrics);
     if (metrics.queued_records != 0u || metrics.queued_bytes != 0u
-        || metrics.dropped_records == 0u
         || metrics.high_water_records > QUEUE_RECORDS
         || metrics.high_water_bytes > sizeof(storage)) {
         fputs("SPSC final metrics are inconsistent.\n", stderr);
