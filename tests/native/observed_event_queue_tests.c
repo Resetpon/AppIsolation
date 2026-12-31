@@ -74,6 +74,26 @@ static void test_init_validation(void) {
         == AI_EVENT_QUEUE_INVALID_ARGUMENT);
 }
 
+static void test_manual_process_snapshot_source(void) {
+    ai_event_queue queue;
+    ai_event_queue_slot slots[2];
+    uint8_t storage[512];
+    ai_observed_event output;
+    size_t payload_length = 0u;
+    assert(ai_event_queue_init(
+        &queue, slots, 2u, storage, sizeof(storage),
+        AI_EVENT_SOURCE_PROCESS_SNAPSHOT, TEST_SESSION + 9u
+    ) == AI_EVENT_QUEUE_OK);
+    ai_observed_event event = make_process_event(1u, AI_EVENT_PROCESS_START);
+    event.source = AI_EVENT_SOURCE_PROCESS_SNAPSHOT;
+    event.source_session_id = TEST_SESSION + 9u;
+    assert(ai_event_queue_push(&queue, &event, NULL, 0u) == AI_EVENT_QUEUE_OK);
+    assert(ai_event_queue_pop(&queue, &output, NULL, 0u, &payload_length) == AI_EVENT_QUEUE_OK);
+    assert(output.source == AI_EVENT_SOURCE_PROCESS_SNAPSHOT);
+    assert(output.kind == AI_EVENT_PROCESS_START);
+    assert(output.source_sequence == 1u);
+}
+
 static void test_empty_and_basic_round_trip(void) {
     ai_event_queue queue;
     ai_event_queue_slot slots[4];
@@ -379,6 +399,7 @@ static void test_batch_invalid_arguments(void) {
 int main(void) {
     test_init_validation();
     test_empty_and_basic_round_trip();
+    test_manual_process_snapshot_source();
     test_record_count_limit_and_recovery();
     test_byte_limit_oversized_record_and_wraparound();
     test_payload_buffer_too_small_preserves_record();
