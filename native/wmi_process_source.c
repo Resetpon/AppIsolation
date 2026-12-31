@@ -24,6 +24,7 @@
 
 typedef struct ai_wmi_process_source_context {
     uint64_t queue_handle;
+    uint64_t queue_session_id;
     HANDLE stop_event;
     HANDLE thread;
     atomic_uint state;
@@ -179,8 +180,8 @@ static HRESULT ai_wmi_subscribe(
     BSTR language = SysAllocString(L"WQL");
     BSTR query = SysAllocString(query_text);
     if (language == NULL || query == NULL) {
-        SysFreeString(language);
-        SysFreeString(query);
+        if (language != NULL) SysFreeString(language);
+        if (query != NULL) SysFreeString(query);
         return E_OUTOFMEMORY;
     }
 
@@ -195,6 +196,7 @@ static HRESULT ai_wmi_subscribe(
     SysFreeString(query);
     SysFreeString(language);
     if (FAILED(result)) return result;
+    if (*enumerator_out == NULL) return E_UNEXPECTED;
 
     result = ai_wmi_set_proxy_security((IUnknown *)*enumerator_out);
     if (FAILED(result)) {
@@ -318,15 +320,382 @@ static int ai_wmi_process_object(
         time_available ? time_created : 0u,
         fallback_utc,
         (uint64_t)qpc.QuadPart,
-        /* The queue's source-session ID is fixed by the caller. The source
-         * component receives it from the queue's opaque token through the
-         * explicit start argument, not from provider metadata. */
-        0u,
+        context->queue_session_id,
         sequence,
         exit_status,
         exit_status_available,
         &event
     );
-    (void)normalize_status;
+    if (normalize_status != AI_WMI_PROCESS_EVENT_OK) {
+        (void)atomic_fetch_add_explicit(
+            &context->malformed_events, 1u, memory_order_relaxed
+        );
+        ai_wmi_source_mark_degraded(context, 0u, S_OK, normalize_status);
+        return 0;
+    }
+
+    if (context->last_event_time_utc_100ns != 0u
+        && event.observed_utc_100ns < context->last_event_time_utc_100ns) {
+        event.flags |= AI_EVENT_FLAG_LATE;
+    }
+    if (event.observed_utc_100ns > context->last_event_time_utc_100ns) {
+        context->last_event_time_utc_100ns = event.observed_utc_100ns;
+    }
+
+    (void)atomic_fetch_add_explicit(
+        &context->events_seen, 1u, memory_order_relaxed
+    );
+    const ai_event_queue_status push_status = ai_event_pipeline_push(
+        context->queue_handle, &event, NULL, 0u
+    );
+    if (push_status == AI_EVENT_QUEUE_OK) return 1;
+
+    if (push_status == AI_EVENT_QUEUE_FULL) {
+        (void)atomic_fetch_add_explicit(
+            &context->queue_dropped, 1u, memory_order_relaxed
+        );
+    } else {
+        (void)atomic_fetch_add_explicit(
+            &context->malformed_events, 1u, memory_order_relaxed
+        );
+    }
+    ai_wmi_source_mark_degraded(context, 0u, S_OK, (uint32_t)push_status);
     return 0;
+}
+
+static HRESULT ai_wmi_poll_one(
+    ai_wmi_process_source_context *context,
+    IEnumWbemClassObject *enumerator,
+    uint16_t kind
+) {
+    IWbemClassObject *object = NULL;
+    ULONG returned = 0u;
+    const HRESULT result = IEnumWbemClassObject_Next(
+        enumerator,
+        AI_WMI_NEXT_TIMEOUT_MS,
+        1u,
+        &object,
+        &returned
+    );
+    if (FAILED(result)) {
+        if (object != NULL) IWbemClassObject_Release(object);
+        return result;
+    }
+    if (returned == 0u) {
+        if (object != NULL) IWbemClassObject_Release(object);
+        return S_OK;
+    }
+    if (object == NULL) return E_UNEXPECTED;
+
+    (void)ai_wmi_process_object(context, object, kind);
+    IWbemClassObject_Release(object);
+    return S_OK;
+}
+
+static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
+    ai_wmi_process_source_context *context =
+        (ai_wmi_process_source_context *)parameter;
+    HRESULT result = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (FAILED(result)) {
+        ai_wmi_source_store_failure(context, result, AI_SOURCE_FAILED);
+        return 1u;
+    }
+
+    IWbemLocator *locator = NULL;
+    IWbemServices *services = NULL;
+    IEnumWbemClassObject *start_enumerator = NULL;
+    IEnumWbemClassObject *stop_enumerator = NULL;
+
+    result = CoCreateInstance(
+        &CLSID_WbemLocator,
+        NULL,
+        CLSCTX_INPROC_SERVER,
+        &IID_IWbemLocator,
+        (void **)&locator
+    );
+    if (FAILED(result)) goto failed;
+
+    BSTR namespace_name = SysAllocString(L"ROOT\\CIMV2");
+    if (namespace_name == NULL) {
+        result = E_OUTOFMEMORY;
+        goto failed;
+    }
+    result = IWbemLocator_ConnectServer(
+        locator,
+        namespace_name,
+        NULL, NULL, NULL,
+        0L,
+        NULL,
+        NULL,
+        &services
+    );
+    SysFreeString(namespace_name);
+    if (FAILED(result)) goto failed;
+    if (services == NULL) {
+        result = E_UNEXPECTED;
+        goto failed;
+    }
+
+    result = ai_wmi_set_proxy_security((IUnknown *)services);
+    if (FAILED(result)) goto failed;
+
+    result = ai_wmi_subscribe(
+        services,
+        L"SELECT * FROM Win32_ProcessStartTrace",
+        &start_enumerator
+    );
+    if (FAILED(result)) goto failed;
+
+    result = ai_wmi_subscribe(
+        services,
+        L"SELECT * FROM Win32_ProcessStopTrace",
+        &stop_enumerator
+    );
+    if (FAILED(result)) goto failed;
+
+    atomic_store_explicit(&context->state, AI_SOURCE_RUNNING, memory_order_release);
+
+    while (WaitForSingleObject(context->stop_event, 0u) == WAIT_TIMEOUT) {
+        result = ai_wmi_poll_one(
+            context, start_enumerator, AI_EVENT_PROCESS_START
+        );
+        if (FAILED(result)) {
+            ai_wmi_source_store_failure(context, result, AI_SOURCE_DEGRADED);
+            break;
+        }
+        if (WaitForSingleObject(context->stop_event, 0u) != WAIT_TIMEOUT) break;
+
+        result = ai_wmi_poll_one(
+            context, stop_enumerator, AI_EVENT_PROCESS_STOP
+        );
+        if (FAILED(result)) {
+            ai_wmi_source_store_failure(context, result, AI_SOURCE_DEGRADED);
+            break;
+        }
+    }
+
+    goto cleanup;
+
+failed:
+    ai_wmi_source_store_failure(context, result, AI_SOURCE_FAILED);
+
+cleanup:
+    if (stop_enumerator != NULL) IEnumWbemClassObject_Release(stop_enumerator);
+    if (start_enumerator != NULL) IEnumWbemClassObject_Release(start_enumerator);
+    if (services != NULL) IWbemServices_Release(services);
+    if (locator != NULL) IWbemLocator_Release(locator);
+    CoUninitialize();
+    if (WaitForSingleObject(context->stop_event, 0u) == WAIT_OBJECT_0) {
+        atomic_store_explicit(&context->state, AI_SOURCE_STOPPING, memory_order_release);
+    }
+    return 0u;
+}
+
+static void ai_wmi_source_remove_context(
+    size_t slot_index, ai_wmi_process_source_context *context,
+    int destroy_queue
+) {
+    atomic_store_explicit(
+        &ai_wmi_source_handles[slot_index], 0u, memory_order_release
+    );
+    atomic_store_explicit(
+        &ai_wmi_source_contexts[slot_index], (uintptr_t)0u, memory_order_release
+    );
+    if (context->thread != NULL) CloseHandle(context->thread);
+    if (context->stop_event != NULL) CloseHandle(context->stop_event);
+    if (destroy_queue && context->queue_handle != 0u) {
+        (void)ai_event_pipeline_destroy(context->queue_handle);
+    }
+    free(context);
+}
+
+ai_wmi_process_source_status ai_wmi_process_source_start(
+    uint64_t queue_handle,
+    uint64_t *source_handle_out,
+    uint32_t *win32_error_out,
+    int32_t *hresult_out
+) {
+    if (source_handle_out != NULL) *source_handle_out = 0u;
+    if (win32_error_out != NULL) *win32_error_out = 0u;
+    if (hresult_out != NULL) *hresult_out = 0;
+    if (source_handle_out == NULL || win32_error_out == NULL || hresult_out == NULL
+        || queue_handle == 0u) {
+        return AI_WMI_SOURCE_INVALID_ARGUMENT;
+    }
+    if (!atomic_is_lock_free(&ai_wmi_source_handles[0])
+        || !atomic_is_lock_free(&ai_wmi_source_contexts[0])
+        || !ai_wmi_source_register_atexit()) {
+        return AI_WMI_SOURCE_ATOMICS_UNSUPPORTED;
+    }
+
+    uint32_t queue_source = 0u;
+    uint64_t queue_session_id = 0u;
+    if (ai_event_pipeline_get_identity(
+        queue_handle, &queue_source, &queue_session_id
+    ) != AI_EVENT_PIPELINE_OK
+        || queue_source != AI_EVENT_SOURCE_PROCESS_WMI
+        || queue_session_id == 0u) {
+        return AI_WMI_SOURCE_QUEUE_INVALID;
+    }
+
+    const size_t slot_index = ai_wmi_source_reserve_slot();
+    if (slot_index == AI_WMI_SOURCE_MAX_INSTANCES) {
+        return AI_WMI_SOURCE_TOO_MANY_INSTANCES;
+    }
+
+    ai_wmi_process_source_context *context =
+        (ai_wmi_process_source_context *)calloc(1u, sizeof(*context));
+    if (context == NULL) {
+        ai_wmi_source_release_reserved_slot(slot_index);
+        return AI_WMI_SOURCE_OUT_OF_MEMORY;
+    }
+    context->queue_handle = queue_handle;
+    context->queue_session_id = queue_session_id;
+    atomic_init(&context->state, AI_SOURCE_STARTING);
+    atomic_init(&context->win32_error, 0u);
+    atomic_init(&context->hresult, 0);
+    atomic_init(&context->events_seen, 0u);
+    atomic_init(&context->malformed_events, 0u);
+    atomic_init(&context->queue_dropped, 0u);
+    atomic_init(&context->last_queue_status, 0u);
+
+    context->stop_event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (context->stop_event == NULL) {
+        *win32_error_out = GetLastError();
+        free(context);
+        ai_wmi_source_release_reserved_slot(slot_index);
+        return AI_WMI_SOURCE_CREATE_EVENT_FAILED;
+    }
+
+    const uint64_t handle = ai_wmi_source_allocate_handle();
+    if (handle == 0u) {
+        CloseHandle(context->stop_event);
+        free(context);
+        ai_wmi_source_release_reserved_slot(slot_index);
+        return AI_WMI_SOURCE_OUT_OF_MEMORY;
+    }
+
+    atomic_store_explicit(
+        &ai_wmi_source_contexts[slot_index], (uintptr_t)context, memory_order_relaxed
+    );
+    atomic_store_explicit(
+        &ai_wmi_source_handles[slot_index], (uint_fast64_t)handle, memory_order_release
+    );
+
+    context->thread = CreateThread(
+        NULL, 0u, ai_wmi_process_source_worker, context, 0u, NULL
+    );
+    if (context->thread == NULL) {
+        *win32_error_out = GetLastError();
+        ai_wmi_source_remove_context(slot_index, context, 0);
+        return AI_WMI_SOURCE_CREATE_THREAD_FAILED;
+    }
+
+    *source_handle_out = handle;
+    return AI_WMI_SOURCE_OK;
+}
+
+ai_wmi_process_source_status ai_wmi_process_source_get_status(
+    uint64_t source_handle,
+    uint32_t *state_out,
+    uint32_t *win32_error_out,
+    int32_t *hresult_out,
+    uint64_t *events_seen_out,
+    uint64_t *malformed_events_out,
+    uint64_t *queue_dropped_out,
+    uint32_t *last_queue_status_out
+) {
+    if (state_out != NULL) *state_out = AI_SOURCE_DISABLED;
+    if (win32_error_out != NULL) *win32_error_out = 0u;
+    if (hresult_out != NULL) *hresult_out = 0;
+    if (events_seen_out != NULL) *events_seen_out = 0u;
+    if (malformed_events_out != NULL) *malformed_events_out = 0u;
+    if (queue_dropped_out != NULL) *queue_dropped_out = 0u;
+    if (last_queue_status_out != NULL) *last_queue_status_out = 0u;
+
+    if (state_out == NULL || win32_error_out == NULL || hresult_out == NULL
+        || events_seen_out == NULL || malformed_events_out == NULL
+        || queue_dropped_out == NULL || last_queue_status_out == NULL) {
+        return AI_WMI_SOURCE_INVALID_ARGUMENT;
+    }
+    ai_wmi_process_source_context *context =
+        ai_wmi_source_resolve(source_handle, NULL);
+    if (context == NULL) return AI_WMI_SOURCE_INVALID_HANDLE;
+
+    *state_out = atomic_load_explicit(&context->state, memory_order_acquire);
+    *win32_error_out = atomic_load_explicit(&context->win32_error, memory_order_relaxed);
+    *hresult_out = atomic_load_explicit(&context->hresult, memory_order_relaxed);
+    *events_seen_out = atomic_load_explicit(&context->events_seen, memory_order_relaxed);
+    *malformed_events_out = atomic_load_explicit(
+        &context->malformed_events, memory_order_relaxed
+    );
+    *queue_dropped_out = atomic_load_explicit(
+        &context->queue_dropped, memory_order_relaxed
+    );
+    *last_queue_status_out = atomic_load_explicit(
+        &context->last_queue_status, memory_order_relaxed
+    );
+    return AI_WMI_SOURCE_OK;
+}
+
+ai_wmi_process_source_status ai_wmi_process_source_stop(
+    uint64_t source_handle,
+    uint32_t timeout_ms,
+    uint32_t *win32_error_out,
+    int32_t *hresult_out
+) {
+    if (win32_error_out != NULL) *win32_error_out = 0u;
+    if (hresult_out != NULL) *hresult_out = 0;
+    if (win32_error_out == NULL || hresult_out == NULL) {
+        return AI_WMI_SOURCE_INVALID_ARGUMENT;
+    }
+
+    size_t slot_index = AI_WMI_SOURCE_MAX_INSTANCES;
+    ai_wmi_process_source_context *context =
+        ai_wmi_source_resolve(source_handle, &slot_index);
+    if (context == NULL) return AI_WMI_SOURCE_INVALID_HANDLE;
+
+    atomic_store_explicit(&context->state, AI_SOURCE_STOPPING, memory_order_release);
+    if (!SetEvent(context->stop_event)) {
+        *win32_error_out = GetLastError();
+        return AI_WMI_SOURCE_WAIT_FAILED;
+    }
+
+    const DWORD effective_timeout = timeout_ms == 0u
+        ? AI_WMI_STOP_WAIT_DEFAULT_MS : timeout_ms;
+    const DWORD wait_result = WaitForSingleObject(context->thread, effective_timeout);
+    if (wait_result == WAIT_TIMEOUT) return AI_WMI_SOURCE_STOP_TIMEOUT;
+    if (wait_result != WAIT_OBJECT_0) {
+        *win32_error_out = GetLastError();
+        return AI_WMI_SOURCE_WAIT_FAILED;
+    }
+
+    *win32_error_out = atomic_load_explicit(
+        &context->win32_error, memory_order_relaxed
+    );
+    *hresult_out = atomic_load_explicit(&context->hresult, memory_order_relaxed);
+    ai_wmi_source_remove_context(slot_index, context, 0);
+    return AI_WMI_SOURCE_OK;
+}
+
+static void ai_wmi_source_cleanup_all(void) {
+    for (size_t index = 0u; index < AI_WMI_SOURCE_MAX_INSTANCES; ++index) {
+        const uint_fast64_t handle = atomic_load_explicit(
+            &ai_wmi_source_handles[index], memory_order_acquire
+        );
+        if (handle == 0u || handle == (uint_fast64_t)AI_WMI_SOURCE_RESERVED_HANDLE) continue;
+        ai_wmi_process_source_context *context =
+            ai_wmi_source_resolve((uint64_t)handle, NULL);
+        if (context == NULL) continue;
+        atomic_store_explicit(&context->state, AI_SOURCE_STOPPING, memory_order_release);
+        (void)SetEvent(context->stop_event);
+        const DWORD wait_result = WaitForSingleObject(
+            context->thread, AI_WMI_STOP_WAIT_DEFAULT_MS
+        );
+        if (wait_result == WAIT_OBJECT_0) {
+            ai_wmi_source_remove_context(index, context, 1);
+        }
+        /* If a COM call does not return promptly, do not free memory still
+         * reachable by the worker. Process teardown will reclaim its handles. */
+    }
 }
