@@ -36,6 +36,8 @@ typedef struct ai_wmi_process_source_context {
     atomic_uint last_queue_status;
     uint64_t source_sequence; /* Worker-thread-owned. */
     uint64_t last_event_time_utc_100ns; /* Worker-thread-owned. */
+    uint32_t source_loss_pending; /* Worker-thread-owned. */
+
 } ai_wmi_process_source_context;
 
 static atomic_uint_fast64_t ai_wmi_source_handles[AI_WMI_SOURCE_MAX_INSTANCES] = {
@@ -290,6 +292,7 @@ static int ai_wmi_process_object(
         (void)atomic_fetch_add_explicit(
             &context->malformed_events, 1u, memory_order_relaxed
         );
+        context->source_loss_pending = 1u;
         ai_wmi_source_mark_degraded(context, 0u, S_OK, 0u);
         return 0;
     }
@@ -302,6 +305,7 @@ static int ai_wmi_process_object(
         (void)atomic_fetch_add_explicit(
             &context->malformed_events, 1u, memory_order_relaxed
         );
+        context->source_loss_pending = 1u;
         ai_wmi_source_mark_degraded(context, GetLastError(), S_OK, 0u);
         return 0;
     }
@@ -336,10 +340,14 @@ static int ai_wmi_process_object(
         (void)atomic_fetch_add_explicit(
             &context->malformed_events, 1u, memory_order_relaxed
         );
+        context->source_loss_pending = 1u;
         ai_wmi_source_mark_degraded(context, 0u, S_OK, 0u);
         return 0;
     }
 
+    if (context->source_loss_pending != 0u) {
+        event.flags |= AI_EVENT_FLAG_SOURCE_LOSS;
+    }
     if (context->last_event_time_utc_100ns != 0u
         && event.observed_utc_100ns < context->last_event_time_utc_100ns) {
         event.flags |= AI_EVENT_FLAG_LATE;
@@ -354,7 +362,11 @@ static int ai_wmi_process_object(
     const ai_event_queue_status push_status = ai_event_pipeline_push(
         context->queue_handle, &event, NULL, 0u
     );
-    if (push_status == AI_EVENT_QUEUE_OK) return 1;
+    if (push_status == AI_EVENT_QUEUE_OK) {
+        context->source_loss_pending = 0u;
+        return 1;
+    }
+    context->source_loss_pending = 1u;
 
     if (push_status == AI_EVENT_QUEUE_FULL) {
         (void)atomic_fetch_add_explicit(
