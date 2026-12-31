@@ -20,7 +20,7 @@ typedef enum ai_source_lifecycle_status {
     AI_SOURCE_LIFECYCLE_OK = 0u,
     AI_SOURCE_LIFECYCLE_INVALID_ARGUMENT = 1u,
     AI_SOURCE_LIFECYCLE_INVALID_TRANSITION = 2u,
-    AI_SOURCE_LIFECYCLE_GENERATION_EXHAUSTED = 3u
+    AI_SOURCE_LIFECYCLE_COUNTER_EXHAUSTED = 3u
 } ai_source_lifecycle_status;
 
 /* Controller-thread-owned state. Do not mutate it concurrently.
