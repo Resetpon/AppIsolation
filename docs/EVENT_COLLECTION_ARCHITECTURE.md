@@ -113,9 +113,23 @@ The queue's source sequence is assigned by the adapter at ingestion and must inc
 
 ## 6. Provider strategy and coverage
 
+### Process ETW privilege feasibility
+
+A process ETW collector is not an unconditional next step. Microsoft documents that controlling ETW sessions requires an administrator, Performance Log Users membership or specified service identities; controlling the NT Kernel Logger is restricted to administrators or LocalSystem. The NT Kernel Logger is a single shared session. Windows 11 support for enabling certain system trace providers through EnableTraceEx2 does not remove the need to create and control an authorized session.
+
+AppIsolation must not elevate automatically, change group membership, install a service or reconfigure local security policy. A future ETW collector may run only when the current token already has the required rights. On access denied, it must report that source as unavailable/degraded and leave manual process snapshots working.
+
+The Process_V2 event schema includes payload ProcessId and ParentId; process-start events may be logged in the creator's context, so the collector must not infer the child identity from EVENT_HEADER.ProcessId. Do not collect CommandLine by default. EVENT_ENABLE_PROPERTY_PROCESS_START_KEY is a promising boot-scoped identity, but its association with the subject process must be verified per event type before using it for correlation.
+
+ProcessTrace blocks and may deliver events out of order. Any consumer must use a dedicated worker thread, preserve source sequence and timestamps separately, perform bounded parsing only in callbacks, and stop/join/close the source cleanly.
+
+Investigate a read-only Win32_ProcessStartTrace / Win32_ProcessStopTrace WMI subscription as a possible standard-user alternative before committing to an ETW-only design. Do not assume its permissions or completeness; prove those on a non-elevated Windows 11 account.
+
+See [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md) for the documented event schema, access restrictions, candidate identity key, WMI alternative and go/no-go checklist.
+
 ### Process lifecycle
 
-Prototype an ETW-backed process lifecycle adapter first. Keep the existing manual snapshot as a reconciliation/fallback mechanism. Compare ETW start/stop observations with periodic or user-triggered snapshots only as a consistency check; do not present snapshot differences as exact event times.
+First test whether WMI process-start/stop notifications work reliably under a standard user. Separately prototype a privilege-gated ETW process lifecycle adapter for users whose token is already authorized. Keep the existing manual snapshot as a reconciliation/fallback mechanism. Compare provider observations with snapshots only as a consistency check; do not present snapshot differences as exact event times.
 
 The adapter must report session start/stop failures, lost buffers, malformed records and unsupported event versions. ETW absence or loss means reduced coverage, not zero activity.
 
