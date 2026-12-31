@@ -211,7 +211,7 @@ int main(void) {
     ZeroMemory(&startup_info, sizeof(startup_info));
     startup_info.cb = sizeof(startup_info);
 
-    if (source_state == AI_SOURCE_RUNNING) {
+    if (source_state == AI_SOURCE_RUNNING || source_state == AI_SOURCE_DEGRADED) {
         WCHAR command_line[] =
             L"cmd.exe /d /c \"ping -n 3 127.0.0.1 > nul\"";
         if (CreateProcessW(
@@ -237,7 +237,10 @@ int main(void) {
                     process_exited = 1;
                     break;
                 }
-                if (wait_result == WAIT_FAILED) break;
+                if (wait_result == WAIT_FAILED) {
+                win32_error = GetLastError();
+                break;
+            }
                 Sleep(50u);
             }
 
@@ -247,6 +250,8 @@ int main(void) {
             }
             CloseHandle(process_info.hThread);
             CloseHandle(process_info.hProcess);
+        } else {
+            win32_error = GetLastError();
         }
     }
 
