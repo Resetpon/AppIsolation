@@ -245,3 +245,20 @@ ai_event_pipeline_status ai_event_pipeline_get_metrics(
     ai_event_queue_get_metrics(&context->queue, metrics_out);
     return AI_EVENT_PIPELINE_OK;
 }
+
+ai_event_pipeline_status ai_event_pipeline_get_identity(
+    uint64_t handle,
+    uint32_t *source_out,
+    uint64_t *source_session_id_out
+) {
+    if (source_out == NULL || source_session_id_out == NULL) {
+        return AI_EVENT_PIPELINE_INVALID_ARGUMENT;
+    }
+    *source_out = 0u;
+    *source_session_id_out = 0u;
+    ai_event_pipeline_context *context = ai_event_pipeline_resolve(handle, NULL);
+    if (context == NULL) return AI_EVENT_PIPELINE_INVALID_HANDLE;
+    *source_out = context->queue.source;
+    *source_session_id_out = context->queue.source_session_id;
+    return AI_EVENT_PIPELINE_OK;
+}
