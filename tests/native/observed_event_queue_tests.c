@@ -296,6 +296,86 @@ static void test_metrics_and_source_session_mismatch(void) {
     assert(metrics.invalid_records == 1u);
 }
 
+static void test_batch_dequeue_order_and_capacity(void) {
+    ai_event_queue queue;
+    ai_event_queue_slot slots[4];
+    uint8_t storage[512];
+    ai_observed_event events[2];
+    size_t event_count = 99u;
+    size_t payload_bytes = 99u;
+    init_process_queue(&queue, slots, 4u, storage, sizeof(storage));
+
+    ai_observed_event first = make_process_event(1u, AI_EVENT_PROCESS_START);
+    ai_observed_event second = make_process_event(2u, AI_EVENT_PROCESS_STOP);
+    assert(ai_event_queue_push(&queue, &first, NULL, 0u) == AI_EVENT_QUEUE_OK);
+    assert(ai_event_queue_push(&queue, &second, NULL, 0u) == AI_EVENT_QUEUE_OK);
+    assert(ai_event_queue_pop_batch(&queue, events, 1u, NULL, 0u,
+        &event_count, &payload_bytes) == AI_EVENT_QUEUE_OK);
+    assert(event_count == 1u);
+    assert(payload_bytes == 0u);
+    assert(events[0].source_sequence == 1u);
+
+    assert(ai_event_queue_pop_batch(&queue, events, 2u, NULL, 0u,
+        &event_count, &payload_bytes) == AI_EVENT_QUEUE_OK);
+    assert(event_count == 1u);
+    assert(events[0].source_sequence == 2u);
+    assert(ai_event_queue_pop_batch(&queue, events, 2u, NULL, 0u,
+        &event_count, &payload_bytes) == AI_EVENT_QUEUE_EMPTY);
+    assert(event_count == 0u);
+    assert(payload_bytes == 0u);
+}
+
+static void test_batch_payload_concatenation_and_partial_retry(void) {
+    ai_event_queue queue;
+    ai_event_queue_slot slots[4];
+    uint8_t storage[512];
+    ai_observed_event events[2];
+    uint8_t payload_storage[16];
+    size_t event_count = 0u;
+    size_t payload_bytes = 0u;
+    const uint8_t path_a[8] = {'C', 0, ':', 0, '\\', 0, 'a', 0};
+    const uint8_t path_b[8] = {'D', 0, ':', 0, '\\', 0, 'b', 0};
+    assert(ai_event_queue_init(&queue, slots, 4u, storage, sizeof(storage),
+        AI_EVENT_SOURCE_FILE_ETW, TEST_SESSION + 1u) == AI_EVENT_QUEUE_OK);
+
+    ai_observed_event first = make_file_event(1u, sizeof(path_a));
+    ai_observed_event second = make_file_event(2u, sizeof(path_b));
+    assert(ai_event_queue_push(&queue, &first, path_a, sizeof(path_a)) == AI_EVENT_QUEUE_OK);
+    assert(ai_event_queue_push(&queue, &second, path_b, sizeof(path_b)) == AI_EVENT_QUEUE_OK);
+
+    assert(ai_event_queue_pop_batch(&queue, events, 2u, payload_storage, 8u,
+        &event_count, &payload_bytes) == AI_EVENT_QUEUE_BUFFER_TOO_SMALL);
+    assert(event_count == 1u);
+    assert(payload_bytes == 8u);
+    assert(events[0].source_sequence == 1u);
+    assert(memcmp(payload_storage, path_a, sizeof(path_a)) == 0);
+
+    assert(ai_event_queue_pop_batch(&queue, events, 2u, payload_storage, sizeof(payload_storage),
+        &event_count, &payload_bytes) == AI_EVENT_QUEUE_OK);
+    assert(event_count == 1u);
+    assert(payload_bytes == 8u);
+    assert(events[0].source_sequence == 2u);
+    assert(memcmp(payload_storage, path_b, sizeof(path_b)) == 0);
+}
+
+static void test_batch_invalid_arguments(void) {
+    ai_event_queue queue;
+    ai_event_queue_slot slots[2];
+    uint8_t storage[256];
+    ai_observed_event events[1];
+    size_t event_count = 0u;
+    size_t payload_bytes = 0u;
+    init_process_queue(&queue, slots, 2u, storage, sizeof(storage));
+    assert(ai_event_queue_pop_batch(&queue, NULL, 1u, NULL, 0u,
+        &event_count, &payload_bytes) == AI_EVENT_QUEUE_INVALID_ARGUMENT);
+    assert(ai_event_queue_pop_batch(&queue, events, 0u, NULL, 0u,
+        &event_count, &payload_bytes) == AI_EVENT_QUEUE_INVALID_ARGUMENT);
+    assert(ai_event_queue_pop_batch(&queue, events, 1u, NULL, 1u,
+        &event_count, &payload_bytes) == AI_EVENT_QUEUE_INVALID_ARGUMENT);
+    assert(ai_event_queue_pop_batch(&queue, events, 1u, NULL, 0u,
+        NULL, &payload_bytes) == AI_EVENT_QUEUE_INVALID_ARGUMENT);
+}
+
 int main(void) {
     test_init_validation();
     test_empty_and_basic_round_trip();
@@ -306,6 +386,9 @@ int main(void) {
     test_utf16_path_validation();
     test_network_payload_validation();
     test_metrics_and_source_session_mismatch();
+    test_batch_dequeue_order_and_capacity();
+    test_batch_payload_concatenation_and_partial_retry();
+    test_batch_invalid_arguments();
     puts("Observed-event queue tests passed.");
     return 0;
 }
