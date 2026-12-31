@@ -2,6 +2,40 @@ namespace appisolation
 
 @derive(Copy)
 @repr(C)
+struct ObservedEvent {
+    schema_version: u16,
+    kind: u16,
+    source: u32,
+    source_session_id: u64,
+    source_event_id: u64,
+    source_sequence: u64,
+    observed_utc_100ns: u64,
+    observed_qpc: u64,
+    pid: u32,
+    parent_pid: u32,
+    process_creation_time_100ns: u64,
+    attribution: u32,
+    flags: u32,
+    payload_type: u32,
+    payload_length: u32,
+    operation_status: i32,
+    reserved: u32,
+}
+
+@derive(Copy)
+@repr(C)
+struct ObservedEventQueueMetrics {
+    queued_records: u64,
+    queued_bytes: u64,
+    dropped_records: u64,
+    invalid_records: u64,
+    duplicate_sequences: u64,
+    high_water_records: u64,
+    high_water_bytes: u64,
+}
+
+@derive(Copy)
+@repr(C)
 struct ProcessRecord {
     pid: u32,
     parent_pid: u32,
@@ -113,6 +147,14 @@ const PROCESS_PATH_CAPACITY: u64 = 2048u64
 const PROCESS_EVENT_CAPACITY: u64 = 1024u64
 const PROCESS_EVENT_HISTORY_CAPACITY: u64 = 512u64
 const QUERY_FAILED: u32 = 4294967295u32
+
+extern service EventPipeline {
+    fn create(source: u32, source_session_id: u64, record_capacity: u32, storage_capacity: u32, mut status: u32) -> u64 = "ai_event_pipeline_create"
+    fn destroy(handle: u64) -> u32 = "ai_event_pipeline_destroy"
+    fn push(handle: u64, event: [ObservedEvent], payload: [u8], payload_length: u64) -> u32 = "ai_event_pipeline_push"
+    fn pop_batch(handle: u64, mut events: [ObservedEvent], event_capacity: u64, mut payload_storage: [u8], payload_capacity: u64, mut event_count: u64, mut payload_bytes: u64) -> u32 = "ai_event_pipeline_pop_batch"
+    fn get_metrics(handle: u64, mut metrics: [ObservedEventQueueMetrics]) -> u32 = "ai_event_pipeline_get_metrics"
+}
 
 extern service WinProbe {
     fn process_count() -> u32 = "ai_process_count"
