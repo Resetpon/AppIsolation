@@ -1,0 +1,57 @@
+#requires -Version 5.1
+$ErrorActionPreference = 'Stop'
+
+$root = Split-Path -Parent $PSScriptRoot
+$setupPath = Join-Path $PSScriptRoot 'setup-windows.ps1'
+$buildPath = Join-Path $PSScriptRoot 'build.ps1'
+$collectorPath = Join-Path $PSScriptRoot 'collect-support-bundle.ps1'
+$wmiTestPath = Join-Path $PSScriptRoot 'test-wmi-process-source.ps1'
+$readmePath = Join-Path $root 'README.ru.md'
+$gitIgnorePath = Join-Path $root '.gitignore'
+
+foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $readmePath, $gitIgnorePath)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Setup contract test prerequisite is missing: $path"
+    }
+}
+
+$setup = Get-Content -LiteralPath $setupPath -Raw
+$build = Get-Content -LiteralPath $buildPath -Raw
+$collector = Get-Content -LiteralPath $collectorPath -Raw
+$wmiTest = Get-Content -LiteralPath $wmiTestPath -Raw
+$readme = Get-Content -LiteralPath $readmePath -Raw
+$gitIgnore = Get-Content -LiteralPath $gitIgnorePath -Raw
+
+$checks = @(
+    @{ Name = 'Pins the Blood compiler to 0.0.28'; Passed = $setup.Contains('0.0.28') }
+    @{ Name = 'Installs Git and LLVM through WinGet'; Passed = ($setup.Contains('Git.Git') -and $setup.Contains('LLVM.LLVM')) }
+    @{ Name = 'Requires 64-bit Windows 11 x64'; Passed = ($setup.Contains('Is64BitOperatingSystem') -and $setup.Contains('PROCESSOR_ARCHITECTURE') -and $setup.Contains('BuildNumber')) }
+    @{ Name = 'Requires Clang 16 or newer'; Passed = ($setup.Contains('clang version') -and $setup.Contains('$clangMajor -lt 16')) }
+    @{ Name = 'Installs the Visual C++ workload'; Passed = $setup.Contains('Microsoft.VisualStudio.Workload.VCTools') }
+    @{ Name = 'Installs Windows 11 SDK 26100'; Passed = $setup.Contains('Microsoft.VisualStudio.Component.Windows11SDK.26100') }
+    @{ Name = 'Checks the MSVC x64 compiler and SDK libraries'; Passed = ($setup.Contains('Hostx64') -and $setup.Contains('libucrt.lib') -and $setup.Contains('Kernel32.Lib')) }
+    @{ Name = 'Preserves the current PowerShell PATH'; Passed = ($setup.Contains('$env:Path -split') -and $setup.Contains('HashSet[string]')) }
+    @{ Name = 'Creates a setup transcript and support bundle'; Passed = ($setup.Contains('Start-Transcript') -and $setup.Contains('collect-support-bundle.ps1')) }
+    @{ Name = 'Build uses fail-fast native command execution'; Passed = ($build.Contains('Invoke-CheckedNative') -and $build.Contains('$LASTEXITCODE')) }
+    @{ Name = 'Build runs Blood check, tests, lint and Windows build'; Passed = ($build.Contains("'check'") -and $build.Contains("'test'") -and $build.Contains("'lint'") -and $build.Contains("'build'")) }
+    @{ Name = 'Build compiles the native WMI smoke harness'; Passed = $build.Contains('build-wmi-process-source-smoke.ps1') }
+    @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
+    @{ Name = 'README documents the full bootstrap command'; Passed = ($readme.Contains('scripts/setup-windows.ps1') -and $readme.Contains('scripts/collect-support-bundle.ps1')) }
+    @{ Name = 'Local diagnostics are excluded from Git'; Passed = $gitIgnore.Contains('diagnostics/') }
+)
+
+$failed = 0
+foreach ($check in $checks) {
+    if ($check.Passed) {
+        Write-Host ("Setup contract OK: {0}" -f $check.Name)
+    } else {
+        Write-Error ("Setup contract FAILED: {0}" -f $check.Name)
+        $failed++
+    }
+}
+
+if ($failed -gt 0) {
+    throw ("{0} Windows setup contract check(s) failed." -f $failed)
+}
+
+Write-Host ("Windows setup contract passed: {0} checks." -f $checks.Count)
