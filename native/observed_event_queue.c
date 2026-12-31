@@ -298,6 +298,64 @@ ai_event_queue_status ai_event_queue_pop(
     return AI_EVENT_QUEUE_OK;
 }
 
+ai_event_queue_status ai_event_queue_pop_batch(
+    ai_event_queue *queue,
+    ai_observed_event *events_out,
+    size_t event_capacity,
+    void *payload_storage,
+    size_t payload_capacity,
+    size_t *event_count_out,
+    size_t *payload_bytes_out
+) {
+    if (event_count_out != NULL) *event_count_out = 0u;
+    if (payload_bytes_out != NULL) *payload_bytes_out = 0u;
+    if (queue == NULL || queue->initialized != 1u
+        || events_out == NULL || event_capacity == 0u
+        || event_capacity > AI_EVENT_QUEUE_MAX_RECORDS
+        || (payload_capacity > 0u && payload_storage == NULL)
+        || event_count_out == NULL || payload_bytes_out == NULL) {
+        return AI_EVENT_QUEUE_INVALID_ARGUMENT;
+    }
+
+    size_t count = 0u;
+    size_t bytes_used = 0u;
+    while (count < event_capacity) {
+        size_t next_payload_length = 0u;
+        void *next_payload = payload_storage == NULL
+            ? NULL : (uint8_t *)payload_storage + bytes_used;
+        const size_t remaining = payload_capacity - bytes_used;
+        const ai_event_queue_status status = ai_event_queue_pop(
+            queue, &events_out[count], next_payload, remaining, &next_payload_length
+        );
+        if (status == AI_EVENT_QUEUE_EMPTY) {
+            *event_count_out = count;
+            *payload_bytes_out = bytes_used;
+            return count == 0u ? AI_EVENT_QUEUE_EMPTY : AI_EVENT_QUEUE_OK;
+        }
+        if (status == AI_EVENT_QUEUE_BUFFER_TOO_SMALL) {
+            *event_count_out = count;
+            *payload_bytes_out = bytes_used;
+            return AI_EVENT_QUEUE_BUFFER_TOO_SMALL;
+        }
+        if (status != AI_EVENT_QUEUE_OK) {
+            *event_count_out = count;
+            *payload_bytes_out = bytes_used;
+            return status;
+        }
+        if (next_payload_length > remaining) {
+            *event_count_out = count;
+            *payload_bytes_out = bytes_used;
+            return AI_EVENT_QUEUE_CORRUPT;
+        }
+        bytes_used += next_payload_length;
+        ++count;
+    }
+
+    *event_count_out = count;
+    *payload_bytes_out = bytes_used;
+    return AI_EVENT_QUEUE_OK;
+}
+
 void ai_event_queue_get_metrics(const ai_event_queue *queue, ai_event_queue_metrics *metrics_out) {
     if (metrics_out == NULL) return;
     memset(metrics_out, 0, sizeof(*metrics_out));
