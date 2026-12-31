@@ -33,12 +33,35 @@ AppIsolation развивается как одна единая бесплат�
 Открой PowerShell. Команда ниже установит Git (если его нет), клонирует рабочую ветку и запустит единый установщик зависимостей и сборки:
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass -Force; if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'Установи Microsoft App Installer / WinGet и повтори команду.' }; if (-not (Get-Command git -ErrorAction SilentlyContinue)) { winget install --id Git.Git --exact --source winget --accept-package-agreements --accept-source-agreements; $env:Path += ';C:\\Program Files\\Git\\cmd' }; $repo = Join-Path $HOME 'AppIsolation'; if (Test-Path (Join-Path $repo '.git')) { git -C $repo fetch origin; git -C $repo checkout feature/process-inventory-0.2.0; git -C $repo pull --ff-only origin feature/process-inventory-0.2.0 } else { git clone --branch feature/process-inventory-0.2.0 --single-branch https://github.com/Resetpon/AppIsolation.git $repo }; if ($LASTEXITCODE -ne 0) { throw 'Git clone/update failed.' }; Set-Location $repo; .\\scripts\\setup-windows.ps1
+$ErrorActionPreference = 'Stop'
+Set-ExecutionPolicy -Scope Process Bypass -Force
+if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    throw 'Install Microsoft App Installer / WinGet first.'
+}
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    winget install --id Git.Git --exact --source winget --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) { throw 'Git installation failed.' }
+    $env:Path += ';C:\Program Files\Git\cmd'
+}
+$repo = Join-Path $HOME 'AppIsolation'
+if (Test-Path (Join-Path $repo '.git')) {
+    git -C $repo fetch origin
+    if ($LASTEXITCODE -ne 0) { throw 'Git fetch failed.' }
+    git -C $repo checkout feature/process-inventory-0.2.0
+    if ($LASTEXITCODE -ne 0) { throw 'Checkout failed. Commit or stash local changes and retry.' }
+    git -C $repo pull --ff-only origin feature/process-inventory-0.2.0
+    if ($LASTEXITCODE -ne 0) { throw 'Fast-forward update failed.' }
+} else {
+    git clone --branch feature/process-inventory-0.2.0 --single-branch https://github.com/Resetpon/AppIsolation.git $repo
+    if ($LASTEXITCODE -ne 0) { throw 'Git clone failed.' }
+}
+Set-Location $repo
+.\scripts\setup-windows.ps1
 ```
 
 Установщик проверяет/ставит LLVM (Clang + lld-link), Microsoft Visual C++ Build Tools с C++ workload и рекомендуемым Windows SDK, затем устанавливает закреплённый Blood 0.0.28, запускает проверки и собирает приложение. WinGet или Visual Studio Installer могут запросить подтверждение/UAC. При установке VS Build Tools не закрывай окно до завершения.
 
-После сборки приложение находится в `dist\\AppIsolation.exe`. Для проверки реального WMI worker открой **обычную, не запущенную от администратора** PowerShell-консоль:
+После сборки приложение находится в `dist\AppIsolation.exe`. Для проверки реального WMI worker открой **обычную, не запущенную от администратора** PowerShell-консоль:
 
 ```powershell
 cd $HOME\\AppIsolation
@@ -46,7 +69,7 @@ cd $HOME\\AppIsolation
 .\\scripts\\collect-support-bundle.ps1
 ```
 
-Последняя команда создаст `diagnostics\\AppIsolation-support-*.zip` с версиями инструментов, ревизией Git, журналом сборки и JSON-результатом WMI smoke-test. Передавай этот ZIP в ChatGPT для анализа. Он не содержит исходников проекта, исполняемого файла, переменных окружения или токенов; пути профиля пользователя в журнале редактируются.
+Последняя команда создаст `diagnostics\AppIsolation-support-*.zip` с версиями инструментов, ревизией Git, журналом сборки и JSON-результатом WMI smoke-test. Передавай этот ZIP в ChatGPT для анализа. Он не содержит исходников проекта, исполняемого файла, переменных окружения или токенов; пути профиля пользователя в журнале редактируются.
 
 Сборка и диагностика не предоставляют ChatGPT прямой доступ к твоему компьютеру: для анализа нужно прикрепить созданный ZIP к сообщению.
 
@@ -68,7 +91,7 @@ SHA-256 описывает файл, который находится по ук
 .\\scripts\\setup-windows.ps1
 ```
 
-Сборка создаёт `dist\\AppIsolation.exe`, компилирует WMI smoke harness и запускает Blood/PowerShell/native проверки, если инструменты доступны.
+Сборка создаёт `dist\AppIsolation.exe`, компилирует WMI smoke harness и запускает Blood/PowerShell/native проверки, если инструменты доступны.
 
 Подробности: [план разработки](docs/ROADMAP.md), [модель безопасности](docs/SECURITY_MODEL.md), [стратегия тестирования](docs/TESTING.md), [архитектура сбора событий](docs/EVENT_COLLECTION_ARCHITECTURE.md), [исследование источников ETW и ограничений прав](docs/PROCESS_ETW_SOURCE_RESEARCH.md).
 
