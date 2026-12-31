@@ -43,7 +43,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Add a repeatable PowerShell 5.1 preflight script for WMI process-start/stop subscriptions.
 - [x] Include the native source lifecycle state machine in the Windows build and parse project PowerShell scripts in Windows CI.
 - [x] Implement an opt-in WMI process start/stop worker with a dedicated COM MTA thread, bounded `Next` timeout, separate SPSC queue, status/loss counters and explicit joined shutdown.
-- [x] Add a non-elevated manual Windows smoke harness that builds against the native worker and verifies start/stop records for a child PID; compile it in Windows CI.
+- [x] Add a non-elevated Windows burst smoke harness that launches 12 child processes in parallel and verifies start/stop records for each PID; compile it in Windows CI.
 - [x] Add a full Windows 11 x64 toolchain setup/build script with Windows 11 SDK 26100 and MSVC x64 validation, plus a redacted diagnostic support bundle.
 - [x] Add Windows setup-contract regression checks for the pinned toolchain, installer requirements, fail-fast build, safe existing-repository updates, double-click launcher and diagnostic redaction.
 - [x] Show source-loss and late-provider-time flags in the bounded WMI Activity timeline.
