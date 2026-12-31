@@ -105,6 +105,7 @@ static void test_round_trip_and_metrics(void) {
     assert(event_count == 1u);
     assert(payload_bytes == 0u);
     assert(output[0].source_sequence == 1u);
+    assert(output[0].source_event_id == 0u);
     assert(output[0].pid == event.pid);
 
     ai_event_queue_metrics metrics;
