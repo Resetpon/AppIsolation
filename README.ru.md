@@ -85,7 +85,7 @@ SHA-256 описывает файл, который находится по ук
 
 Требуются Windows 11 x64, Git, Blood 0.0.28, Clang, lld-link, Visual Studio Build Tools с C++ workload и Windows SDK.
 
-Для полной установки зависимостей, тестов и сборки открой PowerShell и выполни команду из раздела установки ниже. Установщик использует WinGet и официальный installer Blood 0.0.28; Visual Studio Installer может запросить UAC. Он не меняет политики безопасности Windows.
+Для полной установки зависимостей, тестов и сборки выполни команду из раздела установки выше. Также после клонирования репозитория можно запустить `INSTALL_WINDOWS.bat` двойным щелчком. Оба способа вызывают один и тот же PowerShell-установщик. Он использует WinGet и официальный installer Blood 0.0.28; Visual Studio Installer может запросить UAC. Он не меняет политики безопасности Windows.
 
 ```powershell
 .\scripts\setup-windows.ps1
