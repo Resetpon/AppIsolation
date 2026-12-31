@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Portable Blood CPU target
+
+- Default the canonical Windows build script to Blood's `generic` CPU target when `BLOOD_CPU` is unset, avoiding host-specific instruction selection on older or less common CPUs.
+- Preserve an explicitly configured `BLOOD_CPU` override and restore the process environment after the build, including on failure.
+- Extend Windows setup contract tests for the default, override and environment-restoration behavior.
+
 ## Unreleased — Windows setup and diagnostic bundle
 
 - Add a PowerShell setup script that installs Git/LLVM, the Visual C++ Build Tools workload and Windows SDK through WinGet, then installs the pinned Blood 0.0.28 toolchain and builds the application.

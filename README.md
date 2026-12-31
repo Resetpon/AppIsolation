@@ -52,6 +52,8 @@ Install Blood using the official Windows instructions: https://github.com/anomal
 
 The script runs portable C tests when available, then blood check, blood test, blood lint and the Windows executable build.
 
+The canonical `scripts/build.ps1` uses Blood's `generic` CPU target when `BLOOD_CPU` is unset. This avoids relying on host-specific CPU instruction flags on older or less common processors. An explicitly configured `BLOOD_CPU` value is respected, and the temporary process environment change is restored after the script exits.
+
 ## Full Windows 11 setup
 
 From PowerShell, clone the working branch and run the complete dependency installer/build script:

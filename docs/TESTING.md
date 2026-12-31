@@ -64,6 +64,8 @@ Before the Blood checks and build, the Windows script runs `scripts/test-powersh
 
 The Windows GitHub Actions job installs Blood and runs blood check, blood test, blood lint and blood build --dev appisolation.main -o dist\\AppIsolation.exe.
 
+The canonical `scripts/build.ps1` sets `BLOOD_CPU=generic` for its own process when the variable is unset, then restores the previous environment in a `finally` block. An explicit caller-provided value is preserved. This keeps local Windows builds and the Windows CI job on the same portable default without changing the user's persistent environment.
+
 A successful workflow is required before treating a commit as build-verified. Static review and portable C tests are not substitutes for this job.
 
 ## Local settings persistence

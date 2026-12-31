@@ -1,5 +1,18 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+# Use Blood's portable CPU target by default. Preserve an explicit user override.
+# The process-scoped value is restored even when a build step throws.
+$previousBloodCpu = [Environment]::GetEnvironmentVariable('BLOOD_CPU', 'Process')
+$usingGenericBloodCpu = [string]::IsNullOrWhiteSpace($previousBloodCpu)
+if ($usingGenericBloodCpu) {
+    [Environment]::SetEnvironmentVariable('BLOOD_CPU', 'generic', 'Process')
+    Write-Host 'BLOOD_CPU is unset; using the generic CPU target for this build.'
+} else {
+    Write-Host "Using explicitly configured BLOOD_CPU=$previousBloodCpu."
+}
+
+try {
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
@@ -95,3 +108,9 @@ if ((Get-Item -LiteralPath $exe).Length -le 0) {
     throw "Build output is empty: $exe"
 }
 Write-Host "Build finished: $exe"
+
+} finally {
+    if ($usingGenericBloodCpu) {
+        [Environment]::SetEnvironmentVariable('BLOOD_CPU', $null, 'Process')
+    }
+}
