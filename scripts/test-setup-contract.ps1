@@ -8,8 +8,9 @@ $collectorPath = Join-Path $PSScriptRoot 'collect-support-bundle.ps1'
 $wmiTestPath = Join-Path $PSScriptRoot 'test-wmi-process-source.ps1'
 $readmePath = Join-Path $root 'README.ru.md'
 $gitIgnorePath = Join-Path $root '.gitignore'
+$installBatPath = Join-Path $root 'INSTALL_WINDOWS.bat'
 
-foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $readmePath, $gitIgnorePath)) {
+foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $readmePath, $gitIgnorePath, $installBatPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Setup contract test prerequisite is missing: $path"
     }
@@ -21,6 +22,7 @@ $collector = Get-Content -LiteralPath $collectorPath -Raw
 $wmiTest = Get-Content -LiteralPath $wmiTestPath -Raw
 $readme = Get-Content -LiteralPath $readmePath -Raw
 $gitIgnore = Get-Content -LiteralPath $gitIgnorePath -Raw
+$installBat = Get-Content -LiteralPath $installBatPath -Raw
 
 $checks = @(
     @{ Name = 'Pins the Blood compiler to 0.0.28'; Passed = $setup.Contains('0.0.28') }
@@ -40,6 +42,7 @@ $checks = @(
     @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
     @{ Name = 'README documents the full bootstrap command'; Passed = ($readme.Contains('scripts\setup-windows.ps1') -and $readme.Contains('scripts\collect-support-bundle.ps1')) }
     @{ Name = 'Local diagnostics are excluded from Git'; Passed = $gitIgnore.Contains('diagnostics/') }
+    @{ Name = 'Double-click installer delegates to the canonical setup script'; Passed = ($installBat.Contains('scripts\\setup-windows.ps1') -and $installBat.Contains('-ExecutionPolicy Bypass') -and $installBat.Contains('%ERRORLEVEL%')) }
 )
 
 $failed = 0
