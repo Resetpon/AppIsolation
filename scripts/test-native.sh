@@ -31,3 +31,12 @@ EVENT_OUT="${TMPDIR:-/tmp}/appisolation-observed-event-queue-tests"
   "$ROOT/tests/native/observed_event_queue_tests.c" \
   -o "$EVENT_OUT"
 "$EVENT_OUT"
+
+CORRELATION_OUT="${TMPDIR:-/tmp}/appisolation-process-event-correlation-tests"
+"$CC_BIN" \
+  -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+  -I"$ROOT/native" \
+  "$ROOT/native/process_event_correlation.c" \
+  "$ROOT/tests/native/process_event_correlation_tests.c" \
+  -o "$CORRELATION_OUT"
+"$CORRELATION_OUT"
