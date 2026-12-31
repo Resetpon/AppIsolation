@@ -525,6 +525,19 @@ static int event_time_is(const ai_process_event *event, const char *text) {
     return event->detected_at_utc[i] == 0u;
 }
 
+static void test_format_utc_filetime(void) {
+    uint16_t output[25];
+    memset(output, 0xA5, sizeof(output));
+    const uint64_t value = ((uint64_t)0x23456789u << 32u) | 0x12345678u;
+    assert(ai_format_utc_filetime(value, output) == 0u);
+    assert(event_time_text_is(output, "2026-12-31 22:10:05 UTC"));
+
+    memset(output, 0xA5, sizeof(output));
+    assert(ai_format_utc_filetime(0u, output) == 1u);
+    for (size_t i = 0u; i < 25u; ++i) assert(output[i] == 0u);
+    assert(ai_format_utc_filetime(value, NULL) == 1u);
+}
+
 static void test_process_diff(void) {
     reset();
     ai_process_record previous[2];
@@ -867,6 +880,7 @@ static void test_established_tcp_count(void) {
 
 int main(void) {
     test_process_snapshot();
+    test_format_utc_filetime();
     test_process_diff();
     test_process_inspect();
     test_process_tcp_counts();
