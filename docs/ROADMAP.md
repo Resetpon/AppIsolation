@@ -35,7 +35,8 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Add a versioned, pointer-free native event header and typed validation for process, file, registry and network event payloads.
 - [x] Add a caller-allocated SPSC ring queue bounded by 4,096 records and 8 MiB, with per-source/session sequence checks and drop/high-water counters.
 - [x] Add portable C tests for event validation, UTF-16 path handling, network payloads, byte/count bounds, wraparound and retry after a too-small pop buffer.
-- [ ] Add process-instance correlation and normalized-event batch transfer into Blood.
+- [x] Add conservative process-instance correlation against a bounded snapshot, including PID-reuse rejection and explicit best-effort attribution.
+- [ ] Add normalized-event batch transfer into Blood.
 - [ ] Add opt-in ETW process lifecycle adapter and snapshot reconciliation.
 - [ ] Add independent file and registry ETW prototypes with explicit coverage limitations.
 - [ ] Add per-source lifecycle diagnostics and bounded Activity timeline.
