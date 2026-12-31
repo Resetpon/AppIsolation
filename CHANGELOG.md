@@ -9,6 +9,7 @@
 - Preserve transient PATH entries when refreshing the session environment and use collision-resistant support ZIP names.
 - Refresh the inherited machine/user PATH before probing existing tools, so an already-installed LLVM under `C:\Program Files\LLVM\bin` is reused instead of triggering a redundant WinGet install attempt.
 - Select the correct Visual Studio C++ workload ID for the detected product: `NativeDesktop` for Community/Professional/Enterprise and `VCTools` for standalone Build Tools; verify the selected workload after modification.
+- Run existing Visual Studio modifications through the matching official 2022 bootstrapper, verify its Microsoft Authenticode signature and use the bootstrapper-only `--wait` option before checking workload or SDK installation state.
 - Add a redacted support ZIP containing system/tool versions, Git branch/commit/status, setup transcript and native WMI smoke-test JSON; ignore local diagnostics in Git.
 
 ## Unreleased — Experimental opt-in WMI process source
