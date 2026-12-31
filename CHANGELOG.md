@@ -10,7 +10,7 @@
 ## Unreleased — Per-source lifecycle state machine
 
 - Add a portable native state machine for Disabled, Starting, Running, Degraded, Stopping and Failed source states.
-- Guard invalid transitions, make stop idempotent, preserve errors through stopping and assign a new generation to each accepted start attempt.
+- Guard invalid transitions, make stop idempotent, preserve errors through stopping and assign a new generation to each accepted start attempt. A failed source must pass through stop/cleanup before it can restart.
 - Add strict-warning C tests for startup/shutdown, degraded recovery, failure/restart, invalid transitions and counter exhaustion.
 - Include the lifecycle module in the Windows target. It remains a controller-thread-owned state primitive and does not own provider handles or collect events.
 
