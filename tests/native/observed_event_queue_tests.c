@@ -92,8 +92,6 @@ static void test_manual_process_snapshot_source(void) {
     assert(output.source == AI_EVENT_SOURCE_PROCESS_SNAPSHOT);
     assert(output.kind == AI_EVENT_PROCESS_START);
     assert(output.source_sequence == 1u);
-    assert((output.flags & AI_EVENT_FLAG_SOURCE_LOSS) != 0u);
-    assert((output.flags & AI_EVENT_FLAG_LATE) != 0u);
 }
 
 static void test_wmi_process_source(void) {
@@ -115,6 +113,8 @@ static void test_wmi_process_source(void) {
     assert(output.source == AI_EVENT_SOURCE_PROCESS_WMI);
     assert(output.kind == AI_EVENT_PROCESS_START);
     assert(output.source_sequence == 1u);
+    assert((output.flags & AI_EVENT_FLAG_SOURCE_LOSS) != 0u);
+    assert((output.flags & AI_EVENT_FLAG_LATE) != 0u);
 }
 
 static void test_empty_and_basic_round_trip(void) {
