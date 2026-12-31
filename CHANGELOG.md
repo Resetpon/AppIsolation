@@ -13,6 +13,8 @@
 - Add a redacted support ZIP containing system/tool versions, Git branch/commit/status, setup transcript and native WMI smoke-test JSON; ignore local diagnostics in Git.
 - Initialize the MSVC x64 and Windows SDK environment through the Visual Studio `VsDevCmd.bat` before invoking Clang for the native WMI smoke harness, so standard PowerShell sessions receive the required CRT/SDK include and library paths.
 - Extend the Windows setup contract tests to require the MSVC environment initialization before the Clang smoke build.
+- Refresh the standalone build process PATH from persistent machine/user entries and the standard LLVM installation directory before resolving Clang and lld-link, so a fresh PowerShell session can find tools installed by setup.
+- Extend setup contract coverage for standalone build PATH refresh.
 
 ## Unreleased — Experimental opt-in WMI process source
 
