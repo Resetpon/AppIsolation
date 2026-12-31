@@ -237,6 +237,8 @@ struct State {
     wmi_queue_high_water: u64 = 0u64,
     wmi_last_queue_status: u32 = 0u32,
     wmi_events: Vec<ProcessEvent> = [],
+    wmi_normalized_events: Vec<ObservedEvent> = [],
+    wmi_normalized_event_history_pruned: u64 = 0u64,
     wmi_event_total: u64 = 0u64,
     wmi_event_history_pruned: u64 = 0u64,
     compared_snapshots: u64 = 0u64,
@@ -1260,8 +1262,9 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
             v.scroll("wmi-activity-list", ui.Box { h: .Fixed(190.0), gap: 8.0 }) { mut v =>
                 for i in 0u64..s.wmi_events.len() {
                     let event = s.wmi_events[s.wmi_events.len() - 1u64 - i]
+                    let normalized_event = s.wmi_normalized_events[s.wmi_normalized_events.len() - 1u64 - i]
                     let event_time = process_event_time(event)
-                    v.row_ix(i, ui.Box { h: .Fixed(62.0), gap: 3.0 }) { mut v =>
+                    v.row_ix(i, ui.Box { h: .Fixed(78.0), gap: 3.0 }) { mut v =>
                         v.row("wmi-event-heading", ui.Box { gap: 10.0, h: .Fixed(22.0), align: .Center }) { mut v =>
                             v.text("wmi-event-kind", if event.kind == 1u32 { "PROCESS STARTED" } else { "PROCESS STOPPED" }, ui.StyleId.none())
                             v.text("wmi-event-name", "Process name not retained", ui.StyleId.none())
@@ -1269,6 +1272,11 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
                         v.text("wmi-event-pid", "PID ${event.pid} · PPID ${event.parent_pid}", ui.StyleId.none())
                         v.text("wmi-event-time", if event_time == "" { "WMI event time unavailable" } else { "Event time UTC: ${event_time}" }, ui.StyleId.none())
                         v.text("wmi-event-identity", "Best-effort PID attribution · process creation FILETIME unavailable", ui.StyleId.none())
+                        if (normalized_event.flags & 8u32) != 0u32 {
+                            v.text("wmi-event-loss", "SOURCE LOSS · at least one observation was missed before this event", ui.StyleId.none())
+                        } else if (normalized_event.flags & 2u32) != 0u32 {
+                            v.text("wmi-event-late", "LATE EVENT · provider timestamp is older than a previously received event", ui.StyleId.none())
+                        }
                     }
                 }
             }
@@ -1570,6 +1578,15 @@ pub fn main() -> u8 {
                                 s.normalized_pipeline_batches = s.normalized_pipeline_batches + wmi_batch.batches
                                 s.normalized_pipeline_last_status = 0u32
 
+                                let wmi_normalized_history = append_normalized_event_history(
+                                    s.wmi_normalized_events.view_of(),
+                                    wmi_batch.normalized_rows.view_of(),
+                                    wmi_batch.stored,
+                                )
+                                s.wmi_normalized_events = move wmi_normalized_history.rows
+                                s.wmi_normalized_event_history_pruned =
+                                    s.wmi_normalized_event_history_pruned + wmi_normalized_history.pruned
+
                                 let display_history = append_process_event_history(
                                     s.wmi_events.view_of(),
                                     wmi_batch.display_rows.view_of(),
@@ -1676,6 +1693,15 @@ pub fn main() -> u8 {
                                     s.normalized_event_total = s.normalized_event_total + final_batch.stored
                                     s.normalized_pipeline_batches = s.normalized_pipeline_batches + final_batch.batches
                                     s.normalized_pipeline_last_status = 0u32
+
+                                    let wmi_normalized_history = append_normalized_event_history(
+                                        s.wmi_normalized_events.view_of(),
+                                        final_batch.normalized_rows.view_of(),
+                                        final_batch.stored,
+                                    )
+                                    s.wmi_normalized_events = move wmi_normalized_history.rows
+                                    s.wmi_normalized_event_history_pruned =
+                                        s.wmi_normalized_event_history_pruned + wmi_normalized_history.pruned
 
                                     let display_history = append_process_event_history(
                                         s.wmi_events.view_of(),
