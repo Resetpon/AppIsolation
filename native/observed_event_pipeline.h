@@ -60,6 +60,12 @@ ai_event_pipeline_status ai_event_pipeline_get_metrics(
     ai_event_queue_metrics *metrics_out
 );
 
+ai_event_pipeline_status ai_event_pipeline_get_identity(
+    uint64_t handle,
+    uint32_t *source_out,
+    uint64_t *source_session_id_out
+);
+
 #ifdef __cplusplus
 }
 #endif
