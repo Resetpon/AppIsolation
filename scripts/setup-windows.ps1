@@ -60,6 +60,58 @@ function Get-VsWherePath {
     return $null
 }
 
+function Invoke-VisualStudioModify {
+    param(
+        [Parameter(Mandatory)][string]$ProductId,
+        [Parameter(Mandatory)][string]$InstallPath,
+        [Parameter(Mandatory)][string[]]$Components
+    )
+
+    # Use the product-matched Visual Studio 2022 bootstrapper. The bootstrapper
+    # supports --wait; setup.exe does not and can return before modification ends.
+    $edition = switch ($ProductId) {
+        'Microsoft.VisualStudio.Product.Community' { 'community' }
+        'Microsoft.VisualStudio.Product.Professional' { 'professional' }
+        'Microsoft.VisualStudio.Product.Enterprise' { 'enterprise' }
+        'Microsoft.VisualStudio.Product.BuildTools' { 'buildtools' }
+        default { throw "Unsupported Visual Studio product ID: $ProductId" }
+    }
+
+    $bootstrapperUri = "https://aka.ms/vs/17/release/vs_$edition.exe"
+    $bootstrapperPath = Join-Path $env:TEMP "appisolation-vs2022-$edition.exe"
+    if (-not (Test-Path -LiteralPath $bootstrapperPath -PathType Leaf)) {
+        Write-Host "Downloading the official Visual Studio 2022 $edition bootstrapper."
+        Invoke-WebRequest -UseBasicParsing -Uri $bootstrapperUri -OutFile $bootstrapperPath
+    }
+
+    $signature = Get-AuthenticodeSignature -FilePath $bootstrapperPath
+    if ($signature.Status -ne 'Valid' -or
+        $null -eq $signature.SignerCertificate -or
+        $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') {
+        Remove-Item -LiteralPath $bootstrapperPath -Force -ErrorAction SilentlyContinue
+        throw "The Visual Studio bootstrapper signature is not valid or is not issued to Microsoft: $bootstrapperPath"
+    }
+
+    $arguments = @(
+        'modify',
+        '--installPath', $InstallPath,
+        '--channelId', 'VisualStudio.17.Release'
+    )
+    foreach ($component in $Components) {
+        if ([string]::IsNullOrWhiteSpace($component)) {
+            throw 'A Visual Studio component ID cannot be empty.'
+        }
+        $arguments += @('--add', $component)
+    }
+    $arguments += @('--includeRecommended', '--quiet', '--norestart', '--wait')
+
+    Write-Host "== Modify Visual Studio $ProductId and wait for completion =="
+    & $bootstrapperPath @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Visual Studio 2022 bootstrapper failed with exit code $LASTEXITCODE for $ProductId."
+    }
+}
+
 $exitCode = 0
 try {
     Write-Host '=== AppIsolation Windows 11 development setup ==='
@@ -119,21 +171,11 @@ try {
 
     if (-not $vcInstall) {
         if ($anyVsInstall) {
-            $setupExe = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
-            if (-not (Test-Path -LiteralPath $setupExe)) {
-                throw "Visual Studio Installer was found, but setup.exe is missing: $setupExe"
-            }
             Write-Host "== Add the missing C++ workload ($vcWorkloadId) to $vsProductId =="
-            $vsArguments = @(
-                'modify', '--installPath', $anyVsInstall,
-                '--add', $vcWorkloadId,
-                '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100',
-                '--includeRecommended', '--quiet', '--norestart'
+            Invoke-VisualStudioModify -ProductId $vsProductId -InstallPath $anyVsInstall -Components @(
+                $vcWorkloadId,
+                'Microsoft.VisualStudio.Component.Windows11SDK.26100'
             )
-            & $setupExe @vsArguments
-            if ($LASTEXITCODE -ne 0) {
-                throw "Visual Studio Installer failed with exit code $LASTEXITCODE."
-            }
         } else {
             $vcWorkloadId = 'Microsoft.VisualStudio.Workload.VCTools'
             Invoke-WingetInstall -PackageId 'Microsoft.VisualStudio.BuildTools' -ExtraArguments @(
@@ -217,11 +259,6 @@ try {
         throw "The required C++ workload ($vcWorkloadId) was not found in $vsProductId. Open Visual Studio Installer, modify this installation, and add the 'Desktop development with C++' workload."
     }
 
-    $setupExe = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
-    if (-not (Test-Path -LiteralPath $setupExe)) {
-        throw 'Visual Studio setup.exe is missing; Windows SDK installation cannot be repaired automatically.'
-    }
-
     $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
     $sdkIncludeRoot = Join-Path $sdkRoot 'Include'
     $sdkLibRoot = Join-Path $sdkRoot 'Lib'
@@ -251,15 +288,7 @@ try {
 
     if (-not $sdkVersion) {
         Write-Host "== Add the required Windows 11 SDK component: $sdkComponent =="
-        $vsArguments = @(
-            'modify', '--installPath', $vcInstall,
-            '--add', $sdkComponent,
-            '--quiet', '--norestart'
-        )
-        & $setupExe @vsArguments
-        if ($LASTEXITCODE -ne 0) {
-            throw "Visual Studio Installer could not add $sdkComponent (exit $LASTEXITCODE)."
-        }
+        Invoke-VisualStudioModify -ProductId $vsProductId -InstallPath $vcInstall -Components @($sdkComponent)
 
         if (Test-Path -LiteralPath $sdkIncludeRoot) {
             $sdkCandidates = @(Get-ChildItem -LiteralPath $sdkIncludeRoot -Directory -ErrorAction SilentlyContinue |
