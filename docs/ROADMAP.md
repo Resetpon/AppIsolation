@@ -42,7 +42,8 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Add read-only current-token membership diagnostics for Administrators, Performance Log Users and service identities; no elevation or group changes.
 - [x] Add a repeatable PowerShell 5.1 preflight script for WMI process-start/stop subscriptions.
 - [x] Include the native source lifecycle state machine in the Windows build and parse project PowerShell scripts in Windows CI.
-- [ ] Execute and verify WMI process start/stop notifications under a standard Windows 11 standard-user account.
+- [x] Implement an opt-in WMI process start/stop worker with a dedicated COM MTA thread, bounded `Next` timeout, separate SPSC queue, status/loss counters and explicit joined shutdown.
+- [ ] Execute and verify WMI process start/stop notifications under a standard Windows 11 standard-user account; test rapid process churn, loss and retryable shutdown.
 - [x] Add an opaque C-owned event-pipeline handle API, matching Blood FFI declarations and a 200,000-record concurrent bridge stress test without exposing native atomic/pointer internals.
 - [x] Connect the Blood Activity flow to bounded native batch transfer for manual process-snapshot deltas (no variable payload); keep the original display history alongside the normalized records.
 - [ ] Add opt-in ETW process lifecycle adapter only for already-authorized tokens, with snapshot reconciliation.
@@ -51,7 +52,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [ ] Add live per-source lifecycle diagnostics and a bounded normalized-event Activity timeline.
 - [ ] Connect validated observations to policy dry-run only.
 
-The native source lifecycle helper is a tested state-machine primitive only; it does not own provider resources. The opaque queue bridge now carries normalized deltas produced by manual process-snapshot comparisons into Blood, but it does not itself observe operating-system activity. There are still no ETW/WMI source adapters, so process monitoring remains manual and can miss processes that start and exit between refreshes. The single-snapshot correlation helper remains a native prototype not yet used by the UI. The ETW token-membership diagnostic is read-only and does not start a session. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md) and [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md).
+The native source lifecycle helper is a tested state-machine primitive only; it does not own provider resources. The opaque queue bridge carries manual process-snapshot deltas and an opt-in experimental WMI worker's process-start/stop notifications into Blood. The WMI worker is compiled and integrated into Activity, but standard-user Windows 11 behavior, event completeness, drop rates and shutdown have not yet been validated on a real machine. ETW, file and registry event adapters remain unimplemented. The single-snapshot correlation helper remains a native prototype not yet used by the UI. The ETW token-membership diagnostic is read-only and does not start a session. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md) and [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md).
 
 ## 0.3.x — Rules and user decisions
 
