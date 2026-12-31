@@ -31,6 +31,7 @@ static int ai_event_pipeline_source_is_valid(uint32_t source) {
         case AI_EVENT_SOURCE_FILE_ETW:
         case AI_EVENT_SOURCE_REGISTRY_ETW:
         case AI_EVENT_SOURCE_NETWORK:
+        case AI_EVENT_SOURCE_PROCESS_SNAPSHOT:
             return 1;
         default:
             return 0;
