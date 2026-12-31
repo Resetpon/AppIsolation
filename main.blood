@@ -578,7 +578,9 @@ fn transfer_process_events_to_native_pipeline(
     let empty_payload: Vec<u8> = Vec.new()
     for i in 0u64..event_count {
         let normalized = normalize_process_event(events[i], session_id, i + 1u64)
-        let push_status = EventPipeline.push(handle, [normalized], empty_payload.view_of(), 0u64)
+        let single_event: Vec<ObservedEvent> = Vec.new()
+        single_event.push(normalized)
+        let push_status = EventPipeline.push(handle, single_event.view_of(), empty_payload.view_of(), 0u64)
         if push_status != 0u32 {
             let _destroy_status = EventPipeline.destroy(handle)
             return NormalizedProcessEventBatch { status: push_status, failed: true }
@@ -1063,7 +1065,7 @@ fn draw_source_coverage(s: State, mut v: ui.View<Msg>) {
         v.text("source-coverage-title", "OBSERVATION SOURCE COVERAGE", ui.StyleId.none())
         v.row("source-process-snapshot", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "Process snapshots", ui.StyleId.none())
-            v.text("source-state", if s.inventory.failed { "Unavailable" } else if s.has_snapshot { "Available · manual refresh · normalized batch bridge active" } else { "Not sampled" }, ui.StyleId.none())
+            v.text("source-state", if s.inventory.failed { "Unavailable" } else if s.has_snapshot { "Manual refresh · successful deltas pass through normalized native queue" } else { "Not sampled" }, ui.StyleId.none())
         }
         v.row("source-process-etw", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "Process ETW", ui.StyleId.none())
