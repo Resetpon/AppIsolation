@@ -125,7 +125,7 @@ The Process_V2 event schema includes payload ProcessId and ParentId; process-sta
 
 ProcessTrace blocks and may deliver events out of order. Any consumer must use a dedicated worker thread, preserve source sequence and timestamps separately, perform bounded parsing only in callbacks, and stop/join/close the source cleanly.
 
-Investigate a read-only Win32_ProcessStartTrace / Win32_ProcessStopTrace WMI subscription as a possible standard-user alternative before committing to an ETW-only design. Do not assume its permissions or completeness; prove those on a non-elevated Windows 11 account.
+Validate the implemented opt-in Win32_ProcessStartTrace / Win32_ProcessStopTrace WMI worker as a possible standard-user alternative before committing to an ETW-only design. Do not assume its permissions or completeness; prove those on a non-elevated Windows 11 account.
 
 See [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md) for the documented event schema, access restrictions, candidate identity key, WMI alternative and go/no-go checklist.
 
