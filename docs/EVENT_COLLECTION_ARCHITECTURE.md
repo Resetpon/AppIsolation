@@ -181,7 +181,7 @@ Unknown event kinds, incomplete payloads, ambiguous process attribution and sour
 
 ## 9. Failure handling and lifecycle
 
-Each source has an independent lifecycle: Disabled, Starting, Running, Degraded, Stopping or Failed. Stop must be idempotent. Shutdown must stop providers, drain only a bounded amount of queued data, report any remaining loss and release handles.
+Each source has an independent lifecycle: Disabled, Starting, Running, Degraded, Stopping or Failed. A portable native state-machine helper now validates these transitions, makes stop idempotent, records the last error and increments a generation for each accepted start attempt. It is controller-thread-owned and must not be mutated concurrently. The helper does not own provider handles, spawn workers or start/stop a source; adapters remain responsible for those operations. Stop must be idempotent. Shutdown must stop providers, drain only a bounded amount of queued data, report any remaining loss and release handles.
 
 A provider restart creates a new adapter-session identifier and resets its source sequence. Do not merge sequence numbers across sessions. Native callbacks must not retain pointers into Blood-owned memory after a call returns.
 
