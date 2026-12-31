@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <string.h>
 #define WINAPI
+/* Avoid collision with MinGW's imported kernel32 Get/SetLastError symbols. */
+#define GetLastError ai_test_GetLastError
+#define SetLastError ai_test_SetLastError
 typedef unsigned char BYTE;
 typedef uint16_t WORD;
 typedef void *HANDLE;

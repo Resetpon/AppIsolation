@@ -48,6 +48,13 @@ struct ProcessEventHistory {
     pruned: u64 = 0u64,
 }
 
+struct AppPolicyProfile {
+    image_path: str = "",
+    sha256_hex: str = "",
+    signer_subject: str = "",
+    policy: appisolation.policy.Policy = appisolation.policy.Policy {},
+}
+
 struct ProcessDetails {
     selected_pid: u32 = 0u32,
     status: u32 = 0u32,
@@ -71,6 +78,7 @@ struct ProcessDetails {
     has_selection: bool = false,
 }
 
+const APP_PROFILE_CAPACITY: u64 = 128u64
 const PROCESS_ROW_CAPACITY: u64 = 512u64
 const PROCESS_PATH_CAPACITY: u64 = 2048u64
 const PROCESS_EVENT_CAPACITY: u64 = 1024u64
@@ -93,7 +101,7 @@ enum Msg {
     Navigate(Page), RefreshProcesses, InspectProcess(u32),
     ToggleReadObservation, ToggleNetworkAllow, ToggleNetworkBlock,
     ToggleFileWriteBlock, ToggleRegistryWriteBlock, ToggleChildProcessBlock,
-    ResetPolicy,
+    ResetPolicy, CreateOrSelectProfile, SelectAppProfile(u64), UseGlobalPolicy,
 }
 
 struct State {
@@ -107,7 +115,37 @@ struct State {
     refresh_failed: bool = false,
     event_capture_failed: bool = false,
     policy: appisolation.policy.Policy = appisolation.policy.Policy {},
+    app_profiles: Vec<AppPolicyProfile> = [],
+    active_profile_index: u64 = 0u64,
+    has_active_profile: bool = false,
+    profile_message: str = "",
     active_page: Page = Page.Overview,
+}
+
+fn app_profile_matches(profile_path: str, profile_hash: str, candidate_path: str, candidate_hash: str) -> bool {
+    profile_path == candidate_path && profile_hash == candidate_hash
+}
+fn find_app_profile(profiles: [AppPolicyProfile], path: str, sha256_hex: str) -> u64 {
+    for i in 0u64..profiles.len() {
+        if app_profile_matches(profiles[i].image_path, profiles[i].sha256_hex, path, sha256_hex) {
+            return i
+        }
+    }
+    profiles.len()
+}
+fn active_policy(s: State) -> appisolation.policy.Policy {
+    if s.has_active_profile && s.active_profile_index < s.app_profiles.len() {
+        s.app_profiles[s.active_profile_index].policy
+    } else {
+        s.policy
+    }
+}
+fn store_active_policy(mut s: State, policy: appisolation.policy.Policy) {
+    if s.has_active_profile && s.active_profile_index < s.app_profiles.len() {
+        s.app_profiles[s.active_profile_index].policy = policy
+    } else {
+        s.policy = policy
+    }
 }
 
 fn collect_processes() -> ProcessInventory needs { WinProbe } {
@@ -288,6 +326,12 @@ fn inspect_selected_process(pid: u32, rows: [ProcessRecord], stored: u64) -> Pro
     ProcessDetails { selected_pid: pid, status: 1u32, has_selection: true }
 }
 
+test "application profile identity requires exact executable path and file hash" {
+    assert app_profile_matches("C:/Apps/sample.exe", "aabbcc", "C:/Apps/sample.exe", "aabbcc")
+    assert !app_profile_matches("C:/Apps/sample.exe", "aabbcc", "C:/Apps/copy.exe", "aabbcc")
+    assert !app_profile_matches("C:/Apps/sample.exe", "aabbcc", "C:/Apps/sample.exe", "ddeeff")
+}
+
 fn file_inspect_status_text(status: u32) -> str {
     match status {
         0u32 => "SHA-256 computed.",
@@ -345,7 +389,7 @@ fn draw_overview(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.3.0-dev · snapshot-derived process activity", ui.StyleId.none())
+        v.text("build-state", "0.3.1-dev · snapshot-derived process activity", ui.StyleId.none())
         v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
@@ -393,6 +437,10 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
                     v.text("file-check-title", "FILE INTEGRITY", ui.StyleId.none())
                     v.text("file-check-note", "Checks the file currently at this path; it does not inspect process memory or prove the loaded image has identical bytes.", ui.StyleId.none())
                     if s.details.file_status == 0u32 {
+                        v.button("app-policy-profile", "Create / open policy profile", .CreateOrSelectProfile)
+                        if s.profile_message != "" {
+                            v.text("profile-message", s.profile_message, ui.StyleId.none())
+                        }
                         v.text("file-size", "Size: ${s.details.file_size} bytes", ui.StyleId.none())
                         v.text("sha256", "SHA-256: ${s.details.sha256_hex}", ui.StyleId.none())
                         v.text("signature-status", signature_status_text(s.details.signature_status), ui.StyleId.none())
@@ -483,43 +531,74 @@ fn draw_rules(s: State, mut v: ui.View<Msg>) {
     v.col("rules", ui.Box { gap: 10.0 }) { mut v =>
         v.row("rules-heading", ui.Box { gap: 12.0, align: .Center }) { mut v =>
             v.text("title", "Rules", ui.StyleId.none())
-            v.button("reset-rules", "Restore defaults", .ResetPolicy)
+            v.button("reset-rules", "Reset current policy", .ResetPolicy)
         }
         v.text("status", "SESSION-ONLY POLICY PREVIEW  ·  NO ENFORCEMENT", ui.StyleId.none())
-        v.text("description", "Change the proposed decision for each action type. These settings only change the preview, reset when AppIsolation exits, and do not issue prompts or control Windows.", ui.StyleId.none())
+        let rules_policy = active_policy(s)
+        v.text("description", "Change the proposed decision for the selected scope. Profiles are memory-only and reset when AppIsolation exits. No prompts or Windows controls are activated.", ui.StyleId.none())
+        if s.has_active_profile && s.active_profile_index < s.app_profiles.len() {
+            v.text("edit-scope", "EDITING APPLICATION PROFILE", ui.StyleId.none())
+            v.text("profile-path", s.app_profiles[s.active_profile_index].image_path, ui.StyleId.none())
+            v.text("profile-hash", "File SHA-256: ${s.app_profiles[s.active_profile_index].sha256_hex}", ui.StyleId.none())
+            if s.app_profiles[s.active_profile_index].signer_subject != "" {
+                v.text("profile-signer", "Certificate subject (informational): ${s.app_profiles[s.active_profile_index].signer_subject}", ui.StyleId.none())
+            }
+            v.button("use-global-policy", "Use global defaults", .UseGlobalPolicy)
+        } else {
+            v.text("edit-scope", "EDITING GLOBAL DEFAULTS", ui.StyleId.none())
+        }
+        v.text("profile-count", "${s.app_profiles.len()} / ${APP_PROFILE_CAPACITY} application profiles in memory", ui.StyleId.none())
+        if s.profile_message != "" {
+            v.text("profile-message", s.profile_message, ui.StyleId.none())
+        }
+        if s.app_profiles.len() == 0u64 {
+            v.text("profile-empty", "No application profiles yet. Inspect an executable, calculate its SHA-256, then create or open a profile from Process Inspector.", ui.StyleId.none())
+        } else {
+            v.scroll("profile-list", ui.Box { h: .Fixed(126.0), gap: 4.0 }) { mut v =>
+                for i in 0u64..s.app_profiles.len() {
+                    v.row_ix(i, ui.Box { h: .Fixed(48.0), gap: 6.0, align: .Center }) { mut v =>
+                        v.col("profile-identity", ui.Box { gap: 2.0 }) { mut v =>
+                            v.text("profile-path", s.app_profiles[i].image_path, ui.StyleId.none())
+                            v.text("profile-hash", "SHA-256: ${s.app_profiles[i].sha256_hex}", ui.StyleId.none())
+                        }
+                        v.button("select-profile", if s.has_active_profile && s.active_profile_index == i { "Selected" } else { "Use profile" }, .SelectAppProfile(i))
+                    }
+                }
+            }
+        }
         v.row("rule-file-read", ui.Box { gap: 12.0, h: .Fixed(54.0), align: .Center }) { mut v =>
             v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
                 v.text("rule-name", "File reads", ui.StyleId.none())
                 v.text("rule-description", "Read access is observed by default in the policy model.", ui.StyleId.none())
             }
-            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.FileRead))}", ui.StyleId.none())
-            v.button("rule-toggle", if s.policy.observe_file_reads { "Change to Ask" } else { "Change to Observe" }, .ToggleReadObservation)
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(rules_policy, appisolation.policy.Action.FileRead))}", ui.StyleId.none())
+            v.button("rule-toggle", if rules_policy.observe_file_reads { "Change to Ask" } else { "Change to Observe" }, .ToggleReadObservation)
         }
         v.row("rule-file-write", ui.Box { gap: 12.0, h: .Fixed(54.0), align: .Center }) { mut v =>
             v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
                 v.text("rule-name", "File writes", ui.StyleId.none())
                 v.text("rule-description", "Ask by default; optional block in the preview.", ui.StyleId.none())
             }
-            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.FileWrite))}", ui.StyleId.none())
-            v.button("rule-toggle", if s.policy.block_file_writes { "Clear block" } else { "Block in preview" }, .ToggleFileWriteBlock)
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(rules_policy, appisolation.policy.Action.FileWrite))}", ui.StyleId.none())
+            v.button("rule-toggle", if rules_policy.block_file_writes { "Clear block" } else { "Block in preview" }, .ToggleFileWriteBlock)
         }
         v.row("rule-registry-write", ui.Box { gap: 12.0, h: .Fixed(54.0), align: .Center }) { mut v =>
             v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
                 v.text("rule-name", "Registry changes", ui.StyleId.none())
                 v.text("rule-description", "Ask by default; optional block in the preview.", ui.StyleId.none())
             }
-            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.RegistryWrite))}", ui.StyleId.none())
-            v.button("rule-toggle", if s.policy.block_registry_writes { "Clear block" } else { "Block in preview" }, .ToggleRegistryWriteBlock)
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(rules_policy, appisolation.policy.Action.RegistryWrite))}", ui.StyleId.none())
+            v.button("rule-toggle", if rules_policy.block_registry_writes { "Clear block" } else { "Block in preview" }, .ToggleRegistryWriteBlock)
         }
         v.row("rule-network", ui.Box { gap: 12.0, h: .Fixed(64.0), align: .Center }) { mut v =>
             v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
                 v.text("rule-name", "Network connections", ui.StyleId.none())
                 v.text("rule-description", "Ask by default; preview can allow or block.", ui.StyleId.none())
             }
-            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.NetworkConnect))}", ui.StyleId.none())
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(rules_policy, appisolation.policy.Action.NetworkConnect))}", ui.StyleId.none())
             v.row("rule-controls", ui.Box { gap: 6.0 }) { mut v =>
-                v.button("network-allow", if s.policy.allow_network { "Clear allow" } else { "Allow in preview" }, .ToggleNetworkAllow)
-                v.button("network-block", if s.policy.block_network { "Clear block" } else { "Block in preview" }, .ToggleNetworkBlock)
+                v.button("network-allow", if rules_policy.allow_network { "Clear allow" } else { "Allow in preview" }, .ToggleNetworkAllow)
+                v.button("network-block", if rules_policy.block_network { "Clear block" } else { "Block in preview" }, .ToggleNetworkBlock)
             }
         }
         v.row("rule-child-process", ui.Box { gap: 12.0, h: .Fixed(54.0), align: .Center }) { mut v =>
@@ -527,17 +606,17 @@ fn draw_rules(s: State, mut v: ui.View<Msg>) {
                 v.text("rule-name", "Child-process starts", ui.StyleId.none())
                 v.text("rule-description", "Ask by default; optional block in the preview.", ui.StyleId.none())
             }
-            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.ChildProcessStart))}", ui.StyleId.none())
-            v.button("rule-toggle", if s.policy.block_child_process_start { "Clear block" } else { "Block in preview" }, .ToggleChildProcessBlock)
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(rules_policy, appisolation.policy.Action.ChildProcessStart))}", ui.StyleId.none())
+            v.button("rule-toggle", if rules_policy.block_child_process_start { "Clear block" } else { "Block in preview" }, .ToggleChildProcessBlock)
         }
         v.text("network-precedence", "Network controls are mutually exclusive here: selecting Allow clears Block, and selecting Block clears Allow. The policy evaluator gives Block precedence if both flags are ever set.", ui.StyleId.none())
-        v.text("policy-scope", "The preview is global, not per-application. No file, registry, network or child-process events are currently intercepted. No process is terminated and no Windows security setting is changed.", ui.StyleId.none())
+        v.text("policy-scope", "A profile matches the exact executable path and SHA-256 calculated for the file currently on disk. This does not prove the bytes loaded in process memory. The signer subject is display metadata only. Profiles are session-only, capped at 128, and cleared on exit. No events are intercepted and no action is enforced.", ui.StyleId.none())
     }
 }
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.2.6-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("version", "Version 0.3.1-dev · one free edition for everyone", ui.StyleId.none())
         v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
         v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
@@ -548,7 +627,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.2.6-dev", ui.StyleId.none())
+            v.text("version", "0.3.1-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>
@@ -624,28 +703,90 @@ pub fn main() -> u8 {
                     }
                     .InspectProcess(pid) => {
                         s.details = inspect_selected_process(pid, s.inventory.rows.view_of(), s.inventory.stored)
+                        s.has_active_profile = false
+                        s.profile_message = ""
                     }
-                    .ToggleReadObservation => s.policy.observe_file_reads = !s.policy.observe_file_reads
-                    .ToggleFileWriteBlock => s.policy.block_file_writes = !s.policy.block_file_writes
-                    .ToggleRegistryWriteBlock => s.policy.block_registry_writes = !s.policy.block_registry_writes
-                    .ToggleChildProcessBlock => s.policy.block_child_process_start = !s.policy.block_child_process_start
-                    .ToggleNetworkAllow => {
-                        if s.policy.allow_network {
-                            s.policy.allow_network = false
+                    .CreateOrSelectProfile => {
+                        if !s.details.has_selection || s.details.status != 0u32 {
+                            s.profile_message = "Inspect a running executable before creating an application profile."
+                        } else if s.details.file_status != 0u32 || s.details.image_path == "" || s.details.sha256_hex == "" {
+                            s.profile_message = "A successful file SHA-256 check is required. No profile was created."
                         } else {
-                            s.policy.allow_network = true
-                            s.policy.block_network = false
+                            let found_index = find_app_profile(s.app_profiles.view_of(), s.details.image_path, s.details.sha256_hex)
+                            if found_index < s.app_profiles.len() {
+                                s.active_profile_index = found_index
+                                s.has_active_profile = true
+                                s.profile_message = "Opened the existing path + SHA-256 profile."
+                                s.active_page = Page.Rules
+                            } else if s.app_profiles.len() >= APP_PROFILE_CAPACITY {
+                                s.profile_message = "Profile limit reached (128). Close and reopen AppIsolation to clear session-only profiles."
+                            } else {
+                                let new_index = s.app_profiles.len()
+                                s.app_profiles.push(AppPolicyProfile {
+                                    image_path: "${s.details.image_path}",
+                                    sha256_hex: "${s.details.sha256_hex}",
+                                    signer_subject: "${s.details.signer_subject}",
+                                    policy: s.policy,
+                                })
+                                s.active_profile_index = new_index
+                                s.has_active_profile = true
+                                s.profile_message = "Created a profile using the current global defaults."
+                                s.active_page = Page.Rules
+                            }
                         }
+                    }
+                    .SelectAppProfile(index) => {
+                        if index < s.app_profiles.len() {
+                            s.active_profile_index = index
+                            s.has_active_profile = true
+                            s.profile_message = "Selected application profile."
+                        }
+                    }
+                    .UseGlobalPolicy => {
+                        s.has_active_profile = false
+                        s.profile_message = "Editing global defaults. Existing application profiles are unchanged."
+                    }
+                    .ToggleReadObservation => {
+                        let policy = active_policy(s)
+                        policy.observe_file_reads = !policy.observe_file_reads
+                        store_active_policy(mut s, policy)
+                    }
+                    .ToggleFileWriteBlock => {
+                        let policy = active_policy(s)
+                        policy.block_file_writes = !policy.block_file_writes
+                        store_active_policy(mut s, policy)
+                    }
+                    .ToggleRegistryWriteBlock => {
+                        let policy = active_policy(s)
+                        policy.block_registry_writes = !policy.block_registry_writes
+                        store_active_policy(mut s, policy)
+                    }
+                    .ToggleChildProcessBlock => {
+                        let policy = active_policy(s)
+                        policy.block_child_process_start = !policy.block_child_process_start
+                        store_active_policy(mut s, policy)
+                    }
+                    .ToggleNetworkAllow => {
+                        let policy = active_policy(s)
+                        if policy.allow_network {
+                            policy.allow_network = false
+                        } else {
+                            policy.allow_network = true
+                            policy.block_network = false
+                        }
+                        store_active_policy(mut s, policy)
                     }
                     .ToggleNetworkBlock => {
-                        if s.policy.block_network {
-                            s.policy.block_network = false
+                        let policy = active_policy(s)
+                        if policy.block_network {
+                            policy.block_network = false
                         } else {
-                            s.policy.block_network = true
-                            s.policy.allow_network = false
+                            policy.block_network = true
+                            policy.allow_network = false
                         }
+                        store_active_policy(mut s, policy)
                     }
-                    .ResetPolicy => s.policy = appisolation.policy.Policy {}
+                    .ResetPolicy => store_active_policy(mut s, appisolation.policy.Policy {})
                 }
                 move cmds
             })
