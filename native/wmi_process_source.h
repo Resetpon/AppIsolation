@@ -7,6 +7,10 @@
 extern "C" {
 #endif
 
+/* Controller API contract: start/get_status/stop calls must be serialized on
+ * one controller thread. The worker communicates through atomics and the
+ * queue; it never resolves or frees source handles. Do not call get_status
+ * concurrently with stop, and do not destroy the queue until stop succeeds. */
 typedef enum ai_wmi_process_source_status {
     AI_WMI_SOURCE_OK = 0u,
     AI_WMI_SOURCE_INVALID_ARGUMENT = 1u,
