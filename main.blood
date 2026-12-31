@@ -842,6 +842,31 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
         v.text("limits", "SHA-256 and Authenticode trust are checked on demand using the opened file handle. Signer certificate subject/issuer and certificate thumbprint are best-effort; metadata can be incomplete. This does not inspect process memory. Catalog signature discovery, real-time lifecycle monitoring and continuous monitoring are not implemented.", ui.StyleId.none())
     }
 }
+fn draw_source_coverage(s: State, mut v: ui.View<Msg>) {
+    v.col("source-coverage", ui.Box { gap: 5.0 }) { mut v =>
+        v.text("source-coverage-title", "OBSERVATION SOURCE COVERAGE", ui.StyleId.none())
+        v.row("source-process-snapshot", ui.Box { gap: 10.0 }) { mut v =>
+            v.text("source-name", "Process snapshots", ui.StyleId.none())
+            v.text("source-state", if s.inventory.failed { "Unavailable" } else if s.has_snapshot { "Available · manual refresh" } else { "Not sampled" }, ui.StyleId.none())
+        }
+        v.row("source-process-etw", ui.Box { gap: 10.0 }) { mut v =>
+            v.text("source-name", "Process ETW", ui.StyleId.none())
+            v.text("source-state", "Not connected · collector not implemented", ui.StyleId.none())
+        }
+        v.row("source-wmi", ui.Box { gap: 10.0 }) { mut v =>
+            v.text("source-name", "WMI process events", ui.StyleId.none())
+            v.text("source-state", "Manual diagnostic only · no live subscription", ui.StyleId.none())
+        }
+        v.row("source-file-registry", ui.Box { gap: 10.0 }) { mut v =>
+            v.text("source-name", "File / registry events", ui.StyleId.none())
+            v.text("source-state", "Not implemented", ui.StyleId.none())
+        }
+        v.row("source-network", ui.Box { gap: 10.0 }) { mut v =>
+            v.text("source-name", "Network", ui.StyleId.none())
+            v.text("source-state", if s.inventory.failed || !s.inventory.network_available { "IPv4 TCP snapshot unavailable" } else { "Established IPv4 TCP snapshot only" }, ui.StyleId.none())
+        }
+    }
+}
 fn draw_activity(s: State, mut v: ui.View<Msg>) {
     v.col("activity", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
         v.row("activity-toolbar", ui.Box { gap: 12.0 }) { mut v =>
@@ -850,6 +875,7 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         }
         v.text("status", "SNAPSHOT DELTAS  ·  NOT REAL-TIME", ui.StyleId.none())
         v.text("description", "Starts and exits are inferred by comparing successful manual process snapshots. Processes that start and exit between refreshes are not observed.", ui.StyleId.none())
+        draw_source_coverage(s, mut v)
         v.text("activity-count", "${s.events.len()} retained · ${s.event_total} detected · ${s.event_history_pruned} older entries pruned", ui.StyleId.none())
         if s.refresh_failed { v.text("refresh-error", "The latest refresh was not accepted; the previous comparison baseline was retained.", ui.StyleId.none()) }
         if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
