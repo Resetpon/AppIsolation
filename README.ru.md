@@ -59,7 +59,7 @@ Set-Location $repo
 .\scripts\setup-windows.ps1
 ```
 
-Установщик проверяет/ставит LLVM (Clang + lld-link), Microsoft Visual C++ Build Tools с C++ workload и рекомендуемым Windows SDK, затем устанавливает закреплённый Blood 0.0.28, запускает проверки и собирает приложение. WinGet или Visual Studio Installer могут запросить подтверждение/UAC. При установке VS Build Tools не закрывай окно до завершения.
+Установщик проверяет Windows 11 x64 и 64-битную PowerShell, устанавливает/обновляет LLVM (Clang 16+ и lld-link), Microsoft Visual C++ Build Tools с C++ workload, Windows 11 SDK 26100 и MSVC x64 compiler, затем устанавливает закреплённый Blood 0.0.28, запускает проверки и собирает приложение. Если SDK отсутствует в уже установленном Visual Studio, установщик добавляет его через Visual Studio Installer. WinGet или Visual Studio Installer могут запросить подтверждение/UAC. При установке VS Build Tools не закрывай окно до завершения.
 
 После сборки приложение находится в `dist\AppIsolation.exe`. Для проверки реального WMI worker открой **обычную, не запущенную от администратора** PowerShell-консоль:
 
