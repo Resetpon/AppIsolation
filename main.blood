@@ -748,27 +748,27 @@ pub fn main() -> u8 {
                         s.profile_message = "Editing global defaults. Existing application profiles are unchanged."
                     }
                     .ToggleReadObservation => {
-                        let mut policy = active_policy(s)
+                        let policy = active_policy(s)
                         policy.observe_file_reads = !policy.observe_file_reads
                         s = store_active_policy(move s, policy)
                     }
                     .ToggleFileWriteBlock => {
-                        let mut policy = active_policy(s)
+                        let policy = active_policy(s)
                         policy.block_file_writes = !policy.block_file_writes
                         s = store_active_policy(move s, policy)
                     }
                     .ToggleRegistryWriteBlock => {
-                        let mut policy = active_policy(s)
+                        let policy = active_policy(s)
                         policy.block_registry_writes = !policy.block_registry_writes
                         s = store_active_policy(move s, policy)
                     }
                     .ToggleChildProcessBlock => {
-                        let mut policy = active_policy(s)
+                        let policy = active_policy(s)
                         policy.block_child_process_start = !policy.block_child_process_start
                         s = store_active_policy(move s, policy)
                     }
                     .ToggleNetworkAllow => {
-                        let mut policy = active_policy(s)
+                        let policy = active_policy(s)
                         if policy.allow_network {
                             policy.allow_network = false
                         } else {
@@ -778,7 +778,7 @@ pub fn main() -> u8 {
                         s = store_active_policy(move s, policy)
                     }
                     .ToggleNetworkBlock => {
-                        let mut policy = active_policy(s)
+                        let policy = active_policy(s)
                         if policy.block_network {
                             policy.block_network = false
                         } else {
