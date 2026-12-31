@@ -19,7 +19,8 @@ typedef enum ai_event_source {
     AI_EVENT_SOURCE_FILE_ETW = 2u,
     AI_EVENT_SOURCE_REGISTRY_ETW = 3u,
     AI_EVENT_SOURCE_NETWORK = 4u,
-    AI_EVENT_SOURCE_PROCESS_SNAPSHOT = 5u
+    AI_EVENT_SOURCE_PROCESS_SNAPSHOT = 5u,
+    AI_EVENT_SOURCE_PROCESS_WMI = 6u
 } ai_event_source;
 
 typedef enum ai_event_kind {
