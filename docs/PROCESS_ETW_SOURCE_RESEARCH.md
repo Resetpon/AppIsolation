@@ -59,6 +59,14 @@ Use QPC-based timestamps for ordering where the session supports them; convert t
 
 References: [ProcessTrace function](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-processtrace), [OpenTraceW function](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-opentracew).
 
+## Implemented permission preflight
+
+The application now calls a read-only native token-membership probe from About. It checks Administrators, Performance Log Users, LocalSystem, LocalService and NetworkService well-known SIDs with CreateWellKnownSid and CheckTokenMembership. It reports potential eligibility for a standard ETW session and the NT Kernel Logger under the documented account classes.
+
+This is not a capability guarantee: provider ACLs, machine policy, logger exclusivity, session configuration and provider-specific requirements can still reject a trace session. The probe does not call StartTrace, EnableTraceEx2, AdjustTokenPrivileges, ChangeServiceConfig or any group/policy management API. It does not elevate, install a service or modify the machine.
+
+The probe is compiled and covered by API-shim tests; a real Windows 11 standard-user token validation remains outstanding.
+
 ## Non-elevated alternative to investigate
 
 Investigate Win32_ProcessStartTrace / Win32_ProcessStopTrace through a read-only WMI event subscription as a possible standard-user alternative. Do not assume it works under standard-user permissions or that its delivery/latency/loss characteristics are adequate. The prototype must verify:
