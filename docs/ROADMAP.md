@@ -29,6 +29,18 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [ ] Per-connection endpoint display, UDP/IPv6 inventory and network activity history.
 - [ ] Local per-application activity timeline, rotation and export.
 
+### Event collection architecture
+
+- [x] Document normalized event contract, source lifecycle, process-instance correlation, bounded ingestion, loss reporting, privacy limits and staged rollout.
+- [ ] Implement pure normalized-event validation and process-instance correlation.
+- [ ] Implement bounded native ingress queue and batch ABI with portable tests.
+- [ ] Add opt-in ETW process lifecycle adapter and snapshot reconciliation.
+- [ ] Add independent file and registry ETW prototypes with explicit coverage limitations.
+- [ ] Add per-source diagnostics and bounded Activity timeline.
+- [ ] Connect validated observations to policy dry-run only.
+
+See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md). The checked design item is documentation only; no real-time collector or normalized event pipeline is implemented yet.
+
 ## 0.3.x — Rules and user decisions
 
 - [x] Global Observe / Ask / Block preview for file reads, file writes, registry changes, network connections and child-process starts; preview decisions are not enforced.
