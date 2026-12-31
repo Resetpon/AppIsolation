@@ -3,7 +3,9 @@
 ## Unreleased — Windows setup and diagnostic bundle
 
 - Add a PowerShell setup script that installs Git/LLVM, the Visual C++ Build Tools workload and Windows SDK through WinGet, then installs the pinned Blood 0.0.28 toolchain and builds the application.
-- Make the build script fail immediately on native command errors and run the portable native suite on Windows when Git Bash and Clang are present.
+- Make the build script fail immediately on native command errors; run the portable native C suite on Windows only when Git Bash and `cc` are available, with Ubuntu CI as the canonical portable runner.
+- Validate Windows 11 x64, 64-bit PowerShell, Clang 16+, the MSVC x64 compiler and the Windows 11 SDK 26100 (including headers and x64 libraries). Automatically add the SDK component when an existing Visual Studio installation is missing it.
+- Add static PowerShell setup-contract checks and preserve transient PATH entries when refreshing the session environment.
 - Add a redacted support ZIP containing system/tool versions, Git branch/commit/status, setup transcript and native WMI smoke-test JSON; ignore local diagnostics in Git.
 
 ## Unreleased — Experimental opt-in WMI process source
