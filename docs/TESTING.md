@@ -10,6 +10,20 @@ The process-probe suite covers successful enumeration, count-only snapshots, cap
 
 The file-identity suite uses API shims to cover bounded 64 KiB reads, empty and multi-chunk files, SHA-256 hex formatting, signed/unsigned/untrusted result mapping, signer subject/issuer extraction, certificate SHA-256 thumbprint formatting, timestamp countersigner formatting, missing helper/API handling, partial metadata and invalid arguments, file-open and size failures, CNG initialization/hash failures, read failures, short/growing file detection, explicit file-pointer rewind, signature verification blocked on seek failure, WinTrust state closure and heap/file-handle cleanup. The shims supply a deterministic file digest, mock WinTrust provider state, mock certificate contexts and a fixed timestamp; they test metadata plumbing and formatting, not real BCrypt digest computation, the Windows certificate trust store or the availability/layout of WTHelper APIs on Windows.
 
+The observed-event queue suite compiles without the Win32 shim. It covers:
+
+- Fixed-layout schema and source/session/kind/payload validation.
+- Process, file-path and network payload variants.
+- UTF-16LE length, embedded-NUL and surrogate-pair validation.
+- Monotonic per-session source sequences and duplicate/regressed sequence rejection.
+- Record-count and byte-capacity limits, drop counters and recovery after the consumer frees space.
+- Caller-buffer-too-small behavior without dequeueing the record.
+- Byte-ring wraparound across both event headers and variable payloads.
+- Queue occupancy and high-water metrics.
+- Invalid initialization, unsupported schema, unknown flags and source/session mismatch.
+
+The queue is a caller-allocated, allocation-free SPSC primitive: exactly one producer and one consumer must use a queue, and a separate queue is required for each source/session. The portable suite validates deterministic queue behavior but is not a concurrent stress test and does not establish Windows ETW callback behavior, lock-free implementation on every target, or end-to-end integration with Blood.
+
 The shim does not validate the Windows SDK ABI, Windows linker behavior or live Windows runtime behavior.
 
 ## Windows integration checks
