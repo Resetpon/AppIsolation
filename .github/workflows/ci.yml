@@ -43,7 +43,7 @@ jobs:
           $exe = Join-Path $PWD 'dist/AppIsolation.exe'
           if (-not (Test-Path $exe -PathType Leaf)) { throw "Build output missing: $exe" }
       - name: Upload Windows development build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AppIsolation-windows-x64
           path: dist/AppIsolation.exe
