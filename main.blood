@@ -140,13 +140,12 @@ fn active_policy(s: State) -> appisolation.policy.Policy {
         s.policy
     }
 }
-fn store_active_policy(mut s: State, policy: appisolation.policy.Policy) -> State {
+fn store_active_policy(mut s: State, policy: appisolation.policy.Policy) {
     if s.has_active_profile && s.active_profile_index < s.app_profiles.len() {
         s.app_profiles[s.active_profile_index].policy = policy
     } else {
         s.policy = policy
     }
-    s
 }
 
 fn collect_processes() -> ProcessInventory needs { WinProbe } {
@@ -750,22 +749,22 @@ pub fn main() -> u8 {
                     .ToggleReadObservation => {
                         let policy = active_policy(s)
                         policy.observe_file_reads = !policy.observe_file_reads
-                        s = store_active_policy(move s, policy)
+                        store_active_policy(mut s, policy)
                     }
                     .ToggleFileWriteBlock => {
                         let policy = active_policy(s)
                         policy.block_file_writes = !policy.block_file_writes
-                        s = store_active_policy(move s, policy)
+                        store_active_policy(mut s, policy)
                     }
                     .ToggleRegistryWriteBlock => {
                         let policy = active_policy(s)
                         policy.block_registry_writes = !policy.block_registry_writes
-                        s = store_active_policy(move s, policy)
+                        store_active_policy(mut s, policy)
                     }
                     .ToggleChildProcessBlock => {
                         let policy = active_policy(s)
                         policy.block_child_process_start = !policy.block_child_process_start
-                        s = store_active_policy(move s, policy)
+                        store_active_policy(mut s, policy)
                     }
                     .ToggleNetworkAllow => {
                         let policy = active_policy(s)
@@ -775,7 +774,7 @@ pub fn main() -> u8 {
                             policy.allow_network = true
                             policy.block_network = false
                         }
-                        s = store_active_policy(move s, policy)
+                        store_active_policy(mut s, policy)
                     }
                     .ToggleNetworkBlock => {
                         let policy = active_policy(s)
@@ -785,9 +784,9 @@ pub fn main() -> u8 {
                             policy.block_network = true
                             policy.allow_network = false
                         }
-                        s = store_active_policy(move s, policy)
+                        store_active_policy(mut s, policy)
                     }
-                    .ResetPolicy => s = store_active_policy(move s, appisolation.policy.Policy {})
+                    .ResetPolicy => store_active_policy(mut s, appisolation.policy.Policy {})
                 }
                 move cmds
             })
