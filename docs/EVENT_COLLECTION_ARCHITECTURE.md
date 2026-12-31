@@ -212,7 +212,8 @@ Portable tests validate the native queue and validator logic, but they do not pr
 
 1. [x] Add normalized event types and pure payload validation.
 2. [x] Add a bounded native SPSC queue with per-source sequence/loss counters and portable tests.
-3. Add process-instance correlation and a bounded batch-transfer ABI into Blood.
+3. [x] Add a conservative pure-C process snapshot correlation helper and PID-reuse regression tests.
+4. Add a bounded batch-transfer ABI into Blood.
 4. Add the process ETW adapter behind an explicit opt-in setting; compare it against snapshot reconciliation.
 5. Add per-source diagnostics and a bounded Activity timeline.
 6. Prototype file and registry ETW adapters separately, each with its own coverage statement and tests.
