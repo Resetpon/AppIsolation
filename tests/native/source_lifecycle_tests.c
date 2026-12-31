@@ -74,11 +74,11 @@ static void test_counter_exhaustion(void) {
     ai_source_lifecycle lifecycle;
     assert(ai_source_lifecycle_init(&lifecycle) == AI_SOURCE_LIFECYCLE_OK);
     lifecycle.generation = UINT64_MAX;
-    assert(ai_source_lifecycle_start(&lifecycle) == AI_SOURCE_LIFECYCLE_GENERATION_EXHAUSTED);
+    assert(ai_source_lifecycle_start(&lifecycle) == AI_SOURCE_LIFECYCLE_COUNTER_EXHAUSTED);
     assert(lifecycle.state == AI_SOURCE_DISABLED);
     lifecycle.generation = 0u;
     lifecycle.transition_count = UINT64_MAX;
-    assert(ai_source_lifecycle_start(&lifecycle) == AI_SOURCE_LIFECYCLE_GENERATION_EXHAUSTED);
+    assert(ai_source_lifecycle_start(&lifecycle) == AI_SOURCE_LIFECYCLE_COUNTER_EXHAUSTED);
     assert(lifecycle.state == AI_SOURCE_DISABLED);
 }
 
