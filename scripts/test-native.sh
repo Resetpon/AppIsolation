@@ -40,3 +40,13 @@ CORRELATION_OUT="${TMPDIR:-/tmp}/appisolation-process-event-correlation-tests"
   "$ROOT/tests/native/process_event_correlation_tests.c" \
   -o "$CORRELATION_OUT"
 "$CORRELATION_OUT"
+
+ETW_OUT="${TMPDIR:-/tmp}/appisolation-etw-access-probe-tests"
+"$CC_BIN" \
+  -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+  -I"$ROOT/tests/native/win32_shim" \
+  -I"$ROOT/native" \
+  "$ROOT/native/etw_access_probe.c" \
+  "$ROOT/tests/native/etw_access_probe_tests.c" \
+  -o "$ETW_OUT"
+"$ETW_OUT"
