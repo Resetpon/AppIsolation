@@ -57,7 +57,30 @@ The script runs portable C tests when available, then blood check, blood test, b
 From PowerShell, clone the working branch and run the complete dependency installer/build script:
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass -Force; if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'Install Microsoft App Installer / WinGet first.' }; if (-not (Get-Command git -ErrorAction SilentlyContinue)) { winget install --id Git.Git --exact --source winget --accept-package-agreements --accept-source-agreements; $env:Path += ';C:\\Program Files\\Git\\cmd' }; $repo = Join-Path $HOME 'AppIsolation'; if (Test-Path (Join-Path $repo '.git')) { git -C $repo fetch origin; git -C $repo checkout feature/process-inventory-0.2.0; git -C $repo pull --ff-only origin feature/process-inventory-0.2.0 } else { git clone --branch feature/process-inventory-0.2.0 --single-branch https://github.com/Resetpon/AppIsolation.git $repo }; if ($LASTEXITCODE -ne 0) { throw 'Git clone/update failed.' }; Set-Location $repo; .\\scripts\\setup-windows.ps1
+$ErrorActionPreference = 'Stop'
+Set-ExecutionPolicy -Scope Process Bypass -Force
+if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    throw 'Install Microsoft App Installer / WinGet first.'
+}
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    winget install --id Git.Git --exact --source winget --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) { throw 'Git installation failed.' }
+    $env:Path += ';C:\Program Files\Git\cmd'
+}
+$repo = Join-Path $HOME 'AppIsolation'
+if (Test-Path (Join-Path $repo '.git')) {
+    git -C $repo fetch origin
+    if ($LASTEXITCODE -ne 0) { throw 'Git fetch failed.' }
+    git -C $repo checkout feature/process-inventory-0.2.0
+    if ($LASTEXITCODE -ne 0) { throw 'Checkout failed. Commit or stash local changes and retry.' }
+    git -C $repo pull --ff-only origin feature/process-inventory-0.2.0
+    if ($LASTEXITCODE -ne 0) { throw 'Fast-forward update failed.' }
+} else {
+    git clone --branch feature/process-inventory-0.2.0 --single-branch https://github.com/Resetpon/AppIsolation.git $repo
+    if ($LASTEXITCODE -ne 0) { throw 'Git clone failed.' }
+}
+Set-Location $repo
+.\scripts\setup-windows.ps1
 ```
 
 The installer uses WinGet to install LLVM (Clang/lld-link) and Visual Studio Build Tools with the C++ workload and recommended Windows SDK, then installs Blood 0.0.28, runs checks and builds `dist\\AppIsolation.exe`. Visual Studio Installer may request UAC elevation.
