@@ -51,6 +51,25 @@ Product requirements:
 
 References: [StartTrace — access requirements and system logger restrictions](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracea), [Configuring and Starting the NT Kernel Logger Session](https://learn.microsoft.com/en-us/windows/win32/etw/configuring-and-starting-the-nt-kernel-logger-session).
 
+## System Process Provider permission boundary
+
+The current-token membership probe is only a coarse preflight. A process-lifecycle ETW adapter must target the System Process Provider, not assume that a generic user ETW session is sufficient:
+
+- Microsoft identifies the System Process Provider GUID as {151f55dc-467d-471f-83b5-5f889d46ff66}; SYSTEM_PROCESS_KW_GENERAL corresponds to PERF_PROCESS / EVENT_TRACE_FLAG_PROCESS.
+- System Providers can be enabled with EnableTraceEx2 on supported Windows SDK / Windows versions, but they can only be enabled by a session created with EVENT_TRACE_SYSTEM_LOGGER_MODE. Windows 11's EnableTraceEx2 support does not remove this system-logger session requirement.
+- StartTrace access is restricted to administrators, Performance Log Users and the documented service identities. NT Kernel Logger control is more restrictive and is not the proposed AppIsolation path.
+- Microsoft additionally documents that a non-administrator or non-TCB process starting a SystemTraceProvider profiling session on behalf of third-party applications needs the user-profile privilege and EventAccessControl permissions for both the newly created session GUID and the SystemTraceProvider GUID. Therefore, Performance Log Users membership alone must not be presented as proof that the process collector can start.
+- System logger sessions are limited resources (at most eight active system loggers). A collector must use one stable, descriptive session name, avoid duplicate/orphan sessions, use bounded memory and stop the session promptly.
+
+The current AppIsolation ETW probe checks token membership only. It does not check the user-profile privilege, session/provider ACLs, StartTrace, EnableTraceEx2 or actual event delivery. A future feasibility harness must report each operation separately and clean up any session it successfully creates. It must not grant privileges, change group membership, call EventAccessControl to modify ACLs, start the NT Kernel Logger or leave a session running. If the existing token and machine ACLs do not already permit the required operations, report ETW unavailable and preserve manual snapshots.
+
+Microsoft references:
+- [StartTraceW access requirements and system logger constraints](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracew)
+- [EnableTraceEx2 access requirements](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-enabletraceex2)
+- [Configuring and Starting a SystemTraceProvider Session](https://learn.microsoft.com/en-us/windows/win32/etw/configuring-and-starting-a-systemtraceprovider-session)
+- [System Providers and System Process Provider](https://learn.microsoft.com/en-us/windows/win32/etw/system-providers)
+- [Process_V2 event semantics](https://learn.microsoft.com/en-us/windows/win32/etw/process-v2)
+
 ## Consumer and shutdown design
 
 ProcessTrace blocks while delivering events. The consumer must therefore run on a dedicated worker thread, not the Blood UI thread. The event callback should do only bounded parsing, validation, timestamp extraction, sequence assignment and SPSC queue insertion. It must not call UI code, perform disk I/O, resolve certificates, inspect paths or invoke policy decisions.

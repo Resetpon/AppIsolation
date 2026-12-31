@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased — WMI diagnostic precision
+- Clarify that Windows 11 System Process Provider collection requires a system-logger session and additional permission checks; token group membership alone is not a capability guarantee.
+
 
 - Report the exact stage of WMI preflight failure, exception types, signed/hex HRESULT and ManagementStatus when available.
 - Extend Windows setup contract checks for stage-specific WMI diagnostics.
