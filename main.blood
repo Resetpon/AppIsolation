@@ -745,8 +745,7 @@ fn append_process_event_history(
 }
 
 fn normalized_event_to_process_event(event: ObservedEvent) -> ProcessEvent needs { WinProbe } {
-    let detected_at: Vec<u16> = Vec.with_capacity(25u64)
-    for _i in 0u64..25u64 { detected_at.push(0u16) }
+    let detected_at = [0u16; 25]
     let format_status = WinProbe.format_utc_filetime(
         event.observed_utc_100ns,
         mut detected_at,
@@ -758,7 +757,7 @@ fn normalized_event_to_process_event(event: ObservedEvent) -> ProcessEvent needs
         identity_status: if event.attribution == 2u32 { 1u32 } else { 0u32 },
         creation_time_100ns: event.process_creation_time_100ns,
         image_name: [0u16; 260],
-        detected_at_utc: if format_status == 0u32 { detected_at.to_array<25>() } else { [0u16; 25] },
+        detected_at_utc: if format_status == 0u32 { detected_at } else { [0u16; 25] },
         detected_at_utc_100ns: event.observed_utc_100ns,
         detected_qpc: event.observed_qpc,
     }
