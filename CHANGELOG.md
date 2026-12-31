@@ -11,6 +11,8 @@
 - Select the correct Visual Studio C++ workload ID for the detected product: `NativeDesktop` for Community/Professional/Enterprise and `VCTools` for standalone Build Tools; verify the selected workload after modification.
 - Run existing Visual Studio modifications through the matching official 2022 bootstrapper, verify its Microsoft Authenticode signature and use the bootstrapper-only `--wait` option before checking workload or SDK installation state.
 - Add a redacted support ZIP containing system/tool versions, Git branch/commit/status, setup transcript and native WMI smoke-test JSON; ignore local diagnostics in Git.
+- Initialize the MSVC x64 and Windows SDK environment through the Visual Studio `VsDevCmd.bat` before invoking Clang for the native WMI smoke harness, so standard PowerShell sessions receive the required CRT/SDK include and library paths.
+- Extend the Windows setup contract tests to require the MSVC environment initialization before the Clang smoke build.
 
 ## Unreleased — Experimental opt-in WMI process source
 
