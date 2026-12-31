@@ -34,6 +34,7 @@ $checks = @(
     @{ Name = 'Checks the MSVC x64 compiler and SDK libraries'; Passed = ($setup.Contains('Hostx64') -and $setup.Contains('libucrt.lib') -and $setup.Contains('Kernel32.Lib')) }
     @{ Name = 'Preserves the current PowerShell PATH'; Passed = ($setup.Contains('$env:Path -split') -and $setup.Contains('HashSet[string]')) }
     @{ Name = 'Creates a setup transcript and support bundle'; Passed = ($setup.Contains('Start-Transcript') -and $setup.Contains('collect-support-bundle.ps1')) }
+    @{ Name = 'Uses collision-resistant support archive names'; Passed = $collector.Contains('yyyyMMdd-HHmmss-fff') }
     @{ Name = 'Redacts account and computer identifiers in setup logs'; Passed = ($collector.Contains('USERPROFILE') -and $collector.Contains('USERDOMAIN') -and $collector.Contains('COMPUTERNAME')) }
     @{ Name = 'Does not enumerate the process environment into diagnostics'; Passed = ($collector -notmatch 'Get-ChildItem\s+Env:') }
     @{ Name = 'Build uses fail-fast native command execution'; Passed = ($build.Contains('Invoke-CheckedNative') -and $build.Contains('$LASTEXITCODE')) }
