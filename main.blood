@@ -532,7 +532,7 @@ fn draw_rules(s: State, mut v: ui.View<Msg>) {
     v.col("rules", ui.Box { gap: 10.0 }) { mut v =>
         v.row("rules-heading", ui.Box { gap: 12.0, align: .Center }) { mut v =>
             v.text("title", "Rules", ui.StyleId.none())
-            v.button("reset-rules", "Restore defaults", .ResetPolicy)
+            v.button("reset-rules", "Reset current policy", .ResetPolicy)
         }
         v.text("status", "SESSION-ONLY POLICY PREVIEW  ·  NO ENFORCEMENT", ui.StyleId.none())
         let rules_policy = active_policy(s)
@@ -617,7 +617,7 @@ fn draw_rules(s: State, mut v: ui.View<Msg>) {
 fn draw_about(mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
-        v.text("version", "Version 0.2.6-dev · one free edition for everyone", ui.StyleId.none())
+        v.text("version", "Version 0.3.1-dev · one free edition for everyone", ui.StyleId.none())
         v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
         v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
     }
@@ -628,7 +628,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, gap: 18.0, style: root_style }) { mut v =>
         v.row("header", ui.Box { gap: 12.0 }) { mut v =>
             v.text("brand", "APPISOLATION", ui.StyleId.none())
-            v.text("version", "0.2.6-dev", ui.StyleId.none())
+            v.text("version", "0.3.1-dev", ui.StyleId.none())
         }
         v.row("body", ui.Box { h: .Fill, gap: 24.0 }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, gap: 9.0 }) { mut v =>
