@@ -103,7 +103,7 @@ PID alone is not a durable identity. The preferred key is:
 
 `(pid, process_creation_time_100ns)`
 
-A process event with a creation timestamp can be correlated to the matching process instance. If the timestamp is absent, mark attribution best-effort. If two candidate instances could match, mark it ambiguous and do not attach the event to either profile.
+The native `ai_process_correlate_event` helper now implements a conservative single-snapshot lookup. It reports a verified match only when both the event and exactly one process row contain the same non-zero creation FILETIME. A conflicting captured timestamp is reported as PID reuse and is never attached. A PID-only match, or a match where either side lacks a usable creation timestamp, is marked best-effort; callers must not use it as durable profile identity. Missing PIDs remain unavailable, and duplicate PIDs in the supplied snapshot are ambiguous. This helper does not yet retain exited instances, reconcile out-of-order events or provide a time-window cache.
 
 The existing exact executable path + on-disk SHA-256 profile key remains a policy-profile key, not proof of the bytes mapped into a process. Correlation must not upgrade it into a cryptographic process identity.
 
