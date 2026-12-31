@@ -38,7 +38,7 @@ $checks = @(
     @{ Name = 'Checks the MSVC x64 compiler and SDK libraries'; Passed = ($setup.Contains('Hostx64') -and $setup.Contains('libucrt.lib') -and $setup.Contains('Kernel32.Lib')) }
     @{ Name = 'Preserves the current PowerShell PATH'; Passed = ($setup.Contains('$env:Path -split') -and $setup.Contains('HashSet[string]')) }
     @{ Name = 'Refreshes machine/user PATH before checking whether Git and LLVM are installed'; Passed = (($setup.IndexOf('    Refresh-ProcessPath') -ge 0) -and ($setup.IndexOf('    Refresh-ProcessPath') -lt $setup.IndexOf('    if (-not (Get-Command git')) -and ($setup.IndexOf('    Refresh-ProcessPath') -lt $setup.IndexOf('    if (-not (Get-Command clang'))) }
-    @{ Name = 'Includes the standard LLVM installation directory in PATH refresh'; Passed = $setup.Contains("(Join-Path `$env:ProgramFiles 'LLVM\\bin')") }
+    @{ Name = 'Includes the standard LLVM installation directory in PATH refresh'; Passed = ($setup.Contains('Join-Path $env:ProgramFiles') -and $setup.Contains('LLVM\bin')) }
     @{ Name = 'Creates a setup transcript and support bundle'; Passed = ($setup.Contains('Start-Transcript') -and $setup.Contains('collect-support-bundle.ps1')) }
     @{ Name = 'Uses collision-resistant support archive names'; Passed = $collector.Contains('yyyyMMdd-HHmmss-fff') }
     @{ Name = 'Redacts account and computer identifiers in setup logs'; Passed = ($collector.Contains('USERPROFILE') -and $collector.Contains('USERDOMAIN') -and $collector.Contains('COMPUTERNAME')) }
