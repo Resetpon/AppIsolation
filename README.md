@@ -35,7 +35,7 @@ The process list contains executable basenames only. Command lines, extended sig
 6. Network policy integration.
 7. Threat modelling and independent security review.
 
-See docs/ROADMAP.md, docs/SECURITY_MODEL.md, docs/WINDOWS_SECURITY_PRIMITIVES.md and docs/TESTING.md.
+See docs/ROADMAP.md, docs/SECURITY_MODEL.md, docs/WINDOWS_SECURITY_PRIMITIVES.md, docs/TESTING.md and [docs/EVENT_COLLECTION_ARCHITECTURE.md](docs/EVENT_COLLECTION_ARCHITECTURE.md). The event architecture document is a design specification; its collectors and normalized pipeline are not implemented yet.
 
 ## Technology and build
 
