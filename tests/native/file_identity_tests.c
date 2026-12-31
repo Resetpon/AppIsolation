@@ -8,8 +8,7 @@
 #include "wincrypt.h"
 #include "file_identity.h"
 
-const GUID WINTRUST_ACTION_GENERIC_VERIFY_V2 = {0};
-static const GUID g_action = {0};
+static const GUID g_action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
 static unsigned char g_data[140000];
 static size_t g_size, g_content_size, g_offset, g_hashed;
 static unsigned g_reads, g_closes, g_allocs, g_frees, g_crypto_closes, g_hash_destroys, g_seek_calls;
@@ -152,14 +151,21 @@ NTSTATUS BCryptGetProperty(BCRYPT_ALG_HANDLE a,LPCWSTR prop,PUCHAR out,ULONG cap
 }
 NTSTATUS BCryptCreateHash(BCRYPT_ALG_HANDLE a,BCRYPT_HASH_HANDLE *h,PUCHAR obj,ULONG len,PUCHAR secret,ULONG slen,ULONG f) {
     assert(a==alg_handle()&&h&&obj&&len==64u&&!secret&&!slen&&!f);
-    if(g_crypto_create_fail)return (NTSTATUS)0xC000000Du;*h=hash_handle();return 0;
+    if (g_crypto_create_fail) {
+        return (NTSTATUS)0xC000000Du;
+    }
+    *h = hash_handle();
+    return 0;
 }
 NTSTATUS BCryptHashData(BCRYPT_HASH_HANDLE h,PUCHAR b,ULONG n,ULONG f) {
     assert(h==hash_handle()&&b&&!f);if(g_crypto_data_fail)return (NTSTATUS)0xC000000Du;g_hashed+=n;return 0;
 }
 NTSTATUS BCryptFinishHash(BCRYPT_HASH_HANDLE h,PUCHAR out,ULONG n,ULONG f) {
     assert(h==hash_handle()&&out&&n==32u&&!f);if(g_crypto_finish_fail)return (NTSTATUS)0xC000000Du;
-    for(unsigned i=0;i<32u;i++)out[i]=(UCHAR)i;return 0;
+    for (unsigned i = 0u; i < 32u; ++i) {
+        out[i] = (UCHAR)i;
+    }
+    return 0;
 }
 NTSTATUS BCryptDestroyHash(BCRYPT_HASH_HANDLE h) { assert(h==hash_handle());++g_hash_destroys;return 0; }
 NTSTATUS BCryptCloseAlgorithmProvider(BCRYPT_ALG_HANDLE a,ULONG f) { assert(a==alg_handle()&&!f);++g_crypto_closes;return 0; }

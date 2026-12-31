@@ -44,6 +44,8 @@ typedef struct _CRYPT_PROVIDER_DATA {
 } CRYPT_PROVIDER_DATA;
 #define SGNR_TYPE_TIMESTAMP 0x00000010u
 
-extern const GUID WINTRUST_ACTION_GENERIC_VERIFY_V2;
+/* Mirrors the GUID initializer macro from the Windows SDK softpub.h. */
+#define WINTRUST_ACTION_GENERIC_VERIFY_V2 \
+    { 0x00aac56bu, 0xcd44u, 0x11d0u, { 0x8cu, 0xc2u, 0x00u, 0xc0u, 0x4fu, 0xc2u, 0x95u, 0xeeu } }
 LONG WinVerifyTrust(HWND,GUID*,void*);
 #endif

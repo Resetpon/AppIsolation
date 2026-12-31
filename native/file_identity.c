@@ -15,8 +15,11 @@
 #define AI_NTSTATUS_INVALID_PARAMETER ((NTSTATUS)0xC000000Du)
 #define AI_NTSTATUS_NO_MEMORY ((NTSTATUS)0xC0000017u)
 
-/* softpub.h exposes this action ID as a GUID initializer macro, not an expression. */
-static GUID AI_WINTRUST_ACTION_GENERIC_VERIFY_V2 = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+/* Match the Windows SDK WINTRUST_ACTION_GENERIC_VERIFY_V2 identifier. */
+static GUID AI_WINTRUST_ACTION_GENERIC_VERIFY_V2 = {
+    0x00aac56bu, 0xcd44u, 0x11d0u,
+    {0x8cu, 0xc2u, 0x00u, 0xc0u, 0x4fu, 0xc2u, 0x95u, 0xeeu}
+};
 
 _Static_assert(sizeof(WCHAR) == sizeof(uint16_t), "Windows WCHAR must be 16 bits");
 
@@ -109,7 +112,19 @@ static void ai_extract_signer_metadata(
     certificate_sha256_hex[0] = 0u;
     signing_time_utc[0] = 0u;
 
-    HMODULE wintrust_module = LoadLibraryW(L"wintrust.dll");
+    if (subject_capacity < 2u || subject_capacity > UINT32_MAX
+        || issuer_capacity < 2u || issuer_capacity > UINT32_MAX
+        || certificate_sha256_capacity < AI_FILE_SHA256_HEX_UNITS
+        || signing_time_capacity < AI_SIGNING_TIME_UTC_UNITS) {
+        *metadata_status = AI_SIGNER_METADATA_PARTIAL;
+        *metadata_error = ERROR_INSUFFICIENT_BUFFER;
+        return;
+    }
+
+    static const WCHAR wintrust_dll_name[] = {
+        'w','i','n','t','t','r','u','s','t','.','d','l','l',0
+    };
+    HMODULE wintrust_module = LoadLibraryW(wintrust_dll_name);
     if (wintrust_module == NULL) {
         *metadata_status = AI_SIGNER_METADATA_PARTIAL;
         *metadata_error = ai_metadata_error_or_invalid_data();
