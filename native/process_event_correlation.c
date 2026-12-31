@@ -18,7 +18,8 @@ static int ai_correlation_event_header_valid(const ai_observed_event *event) {
     switch (event->kind) {
         case AI_EVENT_PROCESS_START:
         case AI_EVENT_PROCESS_STOP:
-            return event->source == AI_EVENT_SOURCE_PROCESS_ETW
+            return (event->source == AI_EVENT_SOURCE_PROCESS_ETW
+                    || event->source == AI_EVENT_SOURCE_PROCESS_SNAPSHOT)
                 && event->payload_type == AI_EVENT_PAYLOAD_NONE
                 && event->payload_length == 0u;
         case AI_EVENT_FILE_READ:
