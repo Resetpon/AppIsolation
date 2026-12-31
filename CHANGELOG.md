@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — WMI process notification feasibility probe
+
+- Add a PowerShell 5.1 diagnostic for read-only WMI process-start and process-stop subscriptions; it launches a short-lived child and verifies returned events by PID.
+- Emit structured JSON with subscription results, event metadata, current identity and an administrator-role hint.
+- Stop and dispose watchers and the test process; do not elevate or change privileges, groups, services, registry settings or local policy.
+- Add Windows CI parsing for every project PowerShell script. The WMI diagnostic has not yet been run under a standard Windows 11 user account.
+
+## Unreleased — Per-source lifecycle state machine
+
+- Add a portable native state machine for Disabled, Starting, Running, Degraded, Stopping and Failed source states.
+- Guard invalid transitions, make stop idempotent, preserve errors through stopping and assign a new generation to each accepted start attempt.
+- Add strict-warning C tests for startup/shutdown, degraded recovery, failure/restart, invalid transitions and counter exhaustion.
+- Include the lifecycle module in the Windows target. It remains a controller-thread-owned state primitive and does not own provider handles or collect events.
+
 ## Unreleased — Event queue, process correlation and ETW permission diagnostics
 
 - Add a read-only Windows token-membership probe for Administrators, Performance Log Users, LocalSystem, LocalService and NetworkService.
