@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Event queue, process correlation and ETW permission diagnostics
+
+- Add a read-only Windows token-membership probe for Administrators, Performance Log Users, LocalSystem, LocalService and NetworkService.
+- Expose potential access hints for standard ETW sessions and the NT Kernel Logger without starting either session.
+- Add portable shim tests for membership mapping, access-hint decisions, API failures and partial-output clearing.
+- Link the probe into the Windows target and show its result on the About page with explicit limitations.
+- Do not request elevation, adjust token privileges, modify local groups, install services or change local security policy.
+
 ## Unreleased — Event queue and process correlation foundation
 
 - Add a pure-C process-event correlation helper that validates normalized event header/source-kind pairing and requires exact PID + creation FILETIME equality for verified attribution.
