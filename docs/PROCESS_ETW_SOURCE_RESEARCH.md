@@ -1,0 +1,83 @@
+# Process ETW source feasibility
+
+Status: research decision for the next collector milestone. No ETW session, WMI watcher or process-event collector is implemented by this document.
+
+## Candidate event source
+
+The Windows system trace provider exposes process lifecycle records through the Process / Process_V2 event classes.
+
+The documented Process_V2_TypeGroup1 event types are:
+
+| Event type | Meaning | Initial handling |
+|---:|---|---|
+| 1 | Start | Candidate process-start observation |
+| 2 | End | Candidate process-stop observation |
+| 3 | DCStart | Startup/rundown inventory, not a live start |
+| 4 | DCEnd | Shutdown/rundown inventory, not a live exit |
+| 39 | Defunct | Preserve as a distinct provider condition; do not silently rewrite as a normal exit |
+
+The payload includes ProcessId, ParentId, SessionId, ExitStatus, ImageFileName and CommandLine. UniqueProcessKey is documented as a pointer to the kernel process object. The application must use the event payload's ProcessId and ParentId, not infer the new process from EVENT_HEADER.ProcessId: process-start records can be logged in the creator's context. The kernel pointer is not a stable public identity and must not be persisted, displayed or treated as an application identifier.
+
+The event schema includes a command line, but AppIsolation must not collect or retain it in the default profile. ImageFileName may be accepted only after validating the event version and payload length; it must be bounded and explicitly marked partial if truncated.
+
+Reference: [Process_V2_TypeGroup1 class](https://learn.microsoft.com/en-us/windows/win32/etw/process-v2-typegroup1) and [Process class](https://learn.microsoft.com/en-us/windows/win32/etw/process).
+
+## Identity enhancement candidate
+
+EVENT_ENABLE_PROPERTY_PROCESS_START_KEY asks ETW to include a 64-bit Process Start Key in extended event data. Microsoft documents this key as unique for a process within the current boot session, unlike a reusable PID.
+
+This is a promising correlation key, but the collector must verify which process the extended item identifies for each target event type. Process-start events may be emitted in the creator's context, so AppIsolation must not attach a parent-process start key to the child PID. Until event-context semantics are proven with a Windows 11 integration test, the field remains optional metadata and must not replace the existing PID + creation-FILETIME check.
+
+Reference: [ENABLE_TRACE_PARAMETERS — EVENT_ENABLE_PROPERTY_PROCESS_START_KEY](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/ns-evntrace-enable_trace_parameters).
+
+## Privilege and product-boundary decision
+
+ETW control is not universally available to a standard desktop user:
+
+- Microsoft documents that controlling event-tracing sessions requires administrative privileges, membership in the **Performance Log Users** group, or one of the documented service identities.
+- Controlling the NT Kernel Logger is more restricted: Microsoft documents administrative privileges or LocalSystem.
+- There is only one NT Kernel Logger session; if it is already in use, starting another one fails.
+- Windows 11 allows certain system trace provider events to be enabled with EnableTraceEx2, but this does not remove the need to create/control the trace session or prove that a standard user is authorized to do so.
+- ETW sessions consume limited system resources. Microsoft recommends using as few sessions as possible, collecting only for a specific scenario, limiting memory and stopping the session promptly.
+
+Product requirements:
+
+1. Do not request elevation automatically.
+2. Do not add the user to Performance Log Users, change local security policy, install a service, alter registry permissions or create a scheduled task.
+3. Do not start the NT Kernel Logger as the default collector.
+4. Attempt an opt-in process collector only when the current token already has the required rights.
+5. On ERROR_ACCESS_DENIED, expose the source as unavailable/degraded, keep the manual snapshot path working and explain the permission boundary.
+6. Never describe missing ETW events as proof that no process activity occurred.
+
+References: [StartTrace — access requirements and system logger restrictions](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracea), [Configuring and Starting the NT Kernel Logger Session](https://learn.microsoft.com/en-us/windows/win32/etw/configuring-and-starting-the-nt-kernel-logger-session).
+
+## Consumer and shutdown design
+
+ProcessTrace blocks while delivering events. The consumer must therefore run on a dedicated worker thread, not the Blood UI thread. The event callback should do only bounded parsing, validation, timestamp extraction, sequence assignment and SPSC queue insertion. It must not call UI code, perform disk I/O, resolve certificates, inspect paths or invoke policy decisions.
+
+Use QPC-based timestamps for ordering where the session supports them; convert to UTC only for display. ProcessTrace can deliver records out of order in some cases, so preserve source sequence and source timestamps separately. A worker must be stoppable, and every startup/teardown failure must leave no orphaned trace session or open trace handle.
+
+References: [ProcessTrace function](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-processtrace), [OpenTraceW function](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-opentracew).
+
+## Non-elevated alternative to investigate
+
+Investigate Win32_ProcessStartTrace / Win32_ProcessStopTrace through a read-only WMI event subscription as a possible standard-user alternative. Do not assume it works under standard-user permissions or that its delivery/latency/loss characteristics are adequate. The prototype must verify:
+
+- subscription and cancellation permissions from a non-elevated Windows 11 account;
+- process ID, parent process ID, event timestamp and process name semantics;
+- event loss and behavior during rapid process churn;
+- COM apartment/threading and shutdown behavior;
+- CPU and memory overhead over an idle session;
+- whether WMI uses an ETW source or other mechanism requiring additional privileges.
+
+WMI is a research candidate, not an implemented fallback. If it cannot satisfy least-privilege requirements, the product retains snapshot-based observation for users without authorized ETW access.
+
+## Go/no-go sequence
+
+1. Add a privilege probe and source status reporting without changing privileges.
+2. Prototype WMI subscription under a standard user and measure its coverage.
+3. Separately prototype the documented ETW provider only for already-authorized users.
+4. Validate event payload versions, child PID extraction, timestamp context, Process Start Key semantics and provider-loss reporting on Windows 11.
+5. Enable any collector only after bounded queue, worker shutdown, standard-user behavior and load tests pass.
+
+No collector should be advertised as implemented until it passes real Windows 11 integration tests.
