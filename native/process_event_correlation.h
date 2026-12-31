@@ -13,19 +13,24 @@ typedef enum ai_process_correlation_status {
     AI_PROCESS_CORRELATION_BEST_EFFORT = 2u,
     AI_PROCESS_CORRELATION_NOT_FOUND = 3u,
     AI_PROCESS_CORRELATION_AMBIGUOUS = 4u,
-    AI_PROCESS_CORRELATION_PID_REUSED = 5u
+    AI_PROCESS_CORRELATION_PID_REUSED = 5u,
+    AI_PROCESS_CORRELATION_INVALID_EVENT = 6u
 } ai_process_correlation_status;
 
 /*
- * Correlate one normalized event against one bounded process snapshot.
+ * Correlate a validated normalized event (process, file, registry or network)
+ * against one bounded process snapshot. This function validates the common
+ * event header and source/kind pairing; the caller must already have validated
+ * the typed payload with ai_observed_event_validate.
  *
  * A verified match requires a non-zero process creation timestamp on both the
- * event and the process row, with exact equality. PID-only matches are marked
- * best-effort and must not be used as durable application-profile identity.
+ * event and the process row, with exact equality. PID-only matches, or matches
+ * where either timestamp is unavailable, are best-effort.
  *
- * On every non-verified result, row_index_out is set to SIZE_MAX. A PID with
- * conflicting captured creation times is reported as PID_REUSED; duplicate
- * PIDs in the supplied snapshot are ambiguous and are never selected.
+ * row_index_out is set to SIZE_MAX on invalid, missing, ambiguous or PID-reused
+ * results. Verified and best-effort matches return the matched row index.
+ * Best-effort results must not be used as durable application-profile identity.
+ * Duplicate PIDs in the supplied snapshot are always ambiguous.
  */
 ai_process_correlation_status ai_process_correlate_event(
     ai_observed_event *event,
