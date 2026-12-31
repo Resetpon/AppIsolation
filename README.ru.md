@@ -25,7 +25,30 @@ AppIsolation развивается как одна единая бесплат�
 - Добавлен экспериментальный WMI-адаптер: отдельный COM MTA worker подписывается на Win32_ProcessStartTrace/StopTrace и передаёт нормализованные события в собственную ограниченную очередь. В Activity предусмотрены явные Start/Stop, просмотр состояния, ошибок и потерь. Проверка реальных прав, полноты доставки и остановки на обычной учётной записи Windows 11 ещё не выполнена. Отдельно сохранён ручной PowerShell 5.1 preflight `scripts/probe-wmi-process-events.ps1`. Для проверки самого native COM worker запусти из обычной, не повышенной PowerShell-консоли: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-wmi-process-source.ps1`.
 - Windows CI дополнительно проверяет синтаксис всех PowerShell-сценариев.
 - В About добавлена read-only диагностика потенциального доступа к ETW по группам текущего токена. Она не запускает ETW, не запрашивает повышение прав и не меняет членство в группах.
-- Нативная очередь событий имеет версионированные заголовки, проверку полезной нагрузки, ограниченную SPSC-память и пакетное чтение с безопасным повтором непоместившейся записи. Для неё создан непрозрачный C-owned мост: атомики и указатели остаются внутри C, а Blood использует мост для передачи нормализованных событий, полученных сравнением ручных снимков процессов. Нормализованная история хранится отдельно от отображаемой Activity-истории. Нативный модуль сопоставления событий требует точного совпадения PID и времени создания для подтверждённой идентификации; машина состояний источников пока не управляет реальными провайдерами. ETW/WMI-сборщики и мониторинг в реальном времени ещё не подключены. WMI-сценарий — отдельная ручная диагностика, а не встроенный сборщик.
+- Нативная очередь событий имеет версионированные заголовки, проверку полезной нагрузки, ограниченную SPSC-память и пакетное чтение с безопасным повтором непоместившейся записи. Для неё создан непрозрачный C-owned мост: атомики и указатели остаются внутри C, а Blood использует мост для передачи нормализованных событий, полученных сравнением ручных снимков процессов. Нормализованная история ручных снимков и WMI хранится отдельно. WMI worker — экспериментальный встроенный источник, который запускается вручную из Activity; его права и полнота доставки ещё должны быть проверены на обычной Windows 11 учётной записи. ETW, файловый и реестровый сборщики пока не реализованы.
+
+
+## Полная установка Windows 11
+
+Открой PowerShell. Команда ниже установит Git (если его нет), клонирует рабочую ветку и запустит единый установщик зависимостей и сборки:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force; if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'Установи Microsoft App Installer / WinGet и повтори команду.' }; if (-not (Get-Command git -ErrorAction SilentlyContinue)) { winget install --id Git.Git --exact --source winget --accept-package-agreements --accept-source-agreements; $env:Path += ';C:\\Program Files\\Git\\cmd' }; $repo = Join-Path $HOME 'AppIsolation'; if (Test-Path (Join-Path $repo '.git')) { git -C $repo fetch origin; git -C $repo checkout feature/process-inventory-0.2.0; git -C $repo pull --ff-only origin feature/process-inventory-0.2.0 } else { git clone --branch feature/process-inventory-0.2.0 --single-branch https://github.com/Resetpon/AppIsolation.git $repo }; if ($LASTEXITCODE -ne 0) { throw 'Git clone/update failed.' }; Set-Location $repo; .\\scripts\\setup-windows.ps1
+```
+
+Установщик проверяет/ставит LLVM (Clang + lld-link), Microsoft Visual C++ Build Tools с C++ workload и рекомендуемым Windows SDK, затем устанавливает закреплённый Blood 0.0.28, запускает проверки и собирает приложение. WinGet или Visual Studio Installer могут запросить подтверждение/UAC. При установке VS Build Tools не закрывай окно до завершения.
+
+После сборки приложение находится в `dist\\AppIsolation.exe`. Для проверки реального WMI worker открой **обычную, не запущенную от администратора** PowerShell-консоль:
+
+```powershell
+cd $HOME\\AppIsolation
+.\\scripts\\test-wmi-process-source.ps1
+.\\scripts\\collect-support-bundle.ps1
+```
+
+Последняя команда создаст `diagnostics\\AppIsolation-support-*.zip` с версиями инструментов, ревизией Git, журналом сборки и JSON-результатом WMI smoke-test. Передавай этот ZIP в ChatGPT для анализа. Он не содержит исходников проекта, исполняемого файла, переменных окружения или токенов; пути профиля пользователя в журнале редактируются.
+
+Сборка и диагностика не предоставляют ChatGPT прямой доступ к твоему компьютеру: для анализа нужно прикрепить созданный ZIP к сообщению.
 
 ## Ограничения безопасности
 
@@ -37,17 +60,15 @@ SHA-256 описывает файл, который находится по ук
 
 ## Сборка в Windows 11
 
-Требуются Windows 11 x64, Blood 0.0.28, Clang 16+, lld-link.exe, Visual Studio Build Tools с C++ workload и Windows SDK.
+Требуются Windows 11 x64, Git, Blood 0.0.28, Clang, lld-link, Visual Studio Build Tools с C++ workload и Windows SDK.
 
-Официальная инструкция Blood: https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md.
-
-Запуск:
+Для полной установки зависимостей, тестов и сборки открой PowerShell и выполни команду из раздела установки ниже. Установщик использует WinGet и официальный installer Blood 0.0.28; Visual Studio Installer может запросить UAC. Он не меняет политики безопасности Windows.
 
 ```powershell
-.\\BUILD_WINDOWS.bat
+.\\scripts\\setup-windows.ps1
 ```
 
-Скрипт выполняет переносимые C-тесты, blood check, blood test, blood lint и собирает dist\\AppIsolation.exe.
+Сборка создаёт `dist\\AppIsolation.exe`, компилирует WMI smoke harness и запускает Blood/PowerShell/native проверки, если инструменты доступны.
 
 Подробности: [план разработки](docs/ROADMAP.md), [модель безопасности](docs/SECURITY_MODEL.md), [стратегия тестирования](docs/TESTING.md), [архитектура сбора событий](docs/EVENT_COLLECTION_ARCHITECTURE.md), [исследование источников ETW и ограничений прав](docs/PROCESS_ETW_SOURCE_RESEARCH.md).
 
