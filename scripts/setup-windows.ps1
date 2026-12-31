@@ -99,25 +99,34 @@ try {
 
     $vswhere = Get-VsWherePath
     $vcInstall = $null
+    $anyVsInstall = $null
+    $vsProductId = $null
+    $vcWorkloadId = $null
     if ($vswhere) {
-        $vcInstall = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Workload.VCTools -property installationPath 2>$null | Select-Object -First 1)
+        $anyVsInstall = (& $vswhere -latest -products '*' -property installationPath 2>$null | Select-Object -First 1)
+        $vsProductId = (& $vswhere -latest -products '*' -property productId 2>$null | Select-Object -First 1)
+        if ($anyVsInstall) {
+            # Workload IDs differ by Visual Studio product:
+            # Community/Professional/Enterprise use NativeDesktop; standalone Build Tools use VCTools.
+            if ($vsProductId -eq 'Microsoft.VisualStudio.Product.BuildTools') {
+                $vcWorkloadId = 'Microsoft.VisualStudio.Workload.VCTools'
+            } else {
+                $vcWorkloadId = 'Microsoft.VisualStudio.Workload.NativeDesktop'
+            }
+            $vcInstall = (& $vswhere -latest -products '*' -requires $vcWorkloadId -property installationPath 2>$null | Select-Object -First 1)
+        }
     }
 
     if (-not $vcInstall) {
-        $anyVsInstall = $null
-        if ($vswhere) {
-            $anyVsInstall = (& $vswhere -latest -products '*' -property installationPath 2>$null | Select-Object -First 1)
-        }
-
         if ($anyVsInstall) {
             $setupExe = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
             if (-not (Test-Path -LiteralPath $setupExe)) {
                 throw "Visual Studio Installer was found, but setup.exe is missing: $setupExe"
             }
-            Write-Host '== Add the missing Visual C++ workload to the existing Visual Studio installation =='
+            Write-Host "== Add the missing C++ workload ($vcWorkloadId) to $vsProductId =="
             $vsArguments = @(
                 'modify', '--installPath', $anyVsInstall,
-                '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+                '--add', $vcWorkloadId,
                 '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100',
                 '--includeRecommended', '--quiet', '--norestart'
             )
@@ -126,6 +135,7 @@ try {
                 throw "Visual Studio Installer failed with exit code $LASTEXITCODE."
             }
         } else {
+            $vcWorkloadId = 'Microsoft.VisualStudio.Workload.VCTools'
             Invoke-WingetInstall -PackageId 'Microsoft.VisualStudio.BuildTools' -ExtraArguments @(
                 '--override',
                 '--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.Windows11SDK.26100 --includeRecommended'
@@ -196,9 +206,15 @@ try {
     if (-not $vswhere) {
         throw 'vswhere.exe is missing. Microsoft C++ Build Tools installation may not have completed.'
     }
-    $vcInstall = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Workload.VCTools -property installationPath 2>$null | Select-Object -First 1)
+    $vsProductId = (& $vswhere -latest -products '*' -property productId 2>$null | Select-Object -First 1)
+    if ($vsProductId -eq 'Microsoft.VisualStudio.Product.BuildTools') {
+        $vcWorkloadId = 'Microsoft.VisualStudio.Workload.VCTools'
+    } else {
+        $vcWorkloadId = 'Microsoft.VisualStudio.Workload.NativeDesktop'
+    }
+    $vcInstall = (& $vswhere -latest -products '*' -requires $vcWorkloadId -property installationPath 2>$null | Select-Object -First 1)
     if (-not $vcInstall) {
-        throw 'The Visual C++ Build Tools workload is not installed. Rerun this setup from an elevated PowerShell window and accept the installer prompt.'
+        throw "The required C++ workload ($vcWorkloadId) was not found in $vsProductId. Open Visual Studio Installer, modify this installation, and add the 'Desktop development with C++' workload."
     }
 
     $setupExe = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
