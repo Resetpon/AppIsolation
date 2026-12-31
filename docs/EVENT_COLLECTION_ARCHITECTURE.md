@@ -1,6 +1,6 @@
 # Event collection architecture
 
-Status: design specification for the next observation milestone. This document describes planned behavior; it does not claim that the collectors or event pipeline are implemented.
+Status: design specification plus an isolated portable C queue primitive. The native queue and validator are implemented and tested, but no event collector, Blood integration or live event pipeline is implemented.
 
 ## 1. Current baseline
 
@@ -14,6 +14,8 @@ The 0.3.2-dev application currently:
 - Evaluates policy previews without intercepting or enforcing operations.
 
 The current `ProcessEvent` structure is process-specific. It must not silently become a generic file/registry/network event structure by adding ambiguous fields. A separate normalized observation model is required.
+
+A standalone native prototype now defines a versioned pointer-free event header, typed payload variants and a caller-allocated SPSC byte-ring queue. This module is exercised by portable C tests but is not yet linked into the application or connected to any Windows provider.
 
 ## 2. Goals and non-goals
 
@@ -50,7 +52,13 @@ Windows provider
 
 Each adapter owns provider-specific parsing and translates supported records into the normalized contract. Adapters must not call UI code, mutate policy settings or perform enforcement.
 
-The queue must be bounded by both record count and retained bytes. Producers must never wait for UI rendering or disk I/O. When full, the adapter drops the newest event (unless a source-specific documented policy is safer), increments a per-source drop counter and continues. The application must expose dropped counts and provider buffer-loss indicators. Silent loss is prohibited.
+The native queue prototype uses one queue per source and adapter-session. It is a single-producer/single-consumer (SPSC) ring: one provider callback/worker owns push, and one application consumer owns pop. Multiple producers must never share one queue. Independent sources use independent queues so one busy or failing provider cannot consume another source's buffer budget.
+
+Queue memory is allocated by the caller before collection starts. Push/pop perform no heap allocation and take no locks. Queue initialization and reset are permitted only after both producer and consumer have stopped. The implementation uses caller-owned descriptor slots plus a caller-owned circular byte buffer; variable-size payloads can cross the end of the byte ring.
+
+The prototype is bounded by both record count and retained bytes: maximum 4,096 records, maximum 8 MiB, and maximum 64 KiB payload per event. When full, the producer drops the newest event, increments the drop counter and continues. It exposes current occupancy, high-water marks, invalid-record count and duplicate/regressed source-sequence count. The source sequence must increase strictly within a single source-session ID. Provider-reported lost-buffer counts and source lifecycle failures must be added by the future adapters; queue-level drop counts do not account for provider loss before ingestion.
+
+The current queue is only a tested native primitive. It is not linked into Blood, has no batch-transfer ABI, is not connected to the Activity page and does not collect ETW or other operating-system events.
 
 Batch transfer from native code to Blood should use a fixed maximum batch size. The UI consumes batches on its normal event/update path; it must not poll at a high frequency. A collector failure is isolated to that source and reported as degraded coverage.
 
@@ -58,15 +66,16 @@ Batch transfer from native code to Blood should use a fixed maximum batch size. 
 
 Use a versioned record with typed fields. Avoid a free-form map as the primary schema.
 
-Required common fields:
+The native prototype defines schema version 1 with a fixed-width, pointer-free header. Common fields include:
 
 | Field | Meaning |
 |---|---|
 | schema_version | Version of the normalized record contract |
-| source | Provider/adapter identifier |
-| source_event_id | Provider event identifier, when available |
-| source_sequence | Monotonic sequence within one adapter session |
-| observed_utc | UTC wall-clock time for display |
+| source | Process ETW, file ETW, registry ETW or network source |
+| source_session_id | Adapter-session identity; a restart creates a new session ID |
+| source_event_id | Provider event identifier, or zero when unavailable |
+| source_sequence | Strictly increasing ingestion sequence within one source session |
+| observed_utc_100ns | UTC wall-clock value for display |
 | observed_qpc | Monotonic performance-counter value for ordering/duration |
 | kind | Closed event-kind enum |
 | pid | Process ID, or zero when unavailable |
@@ -74,13 +83,17 @@ Required common fields:
 | parent_pid | Parent PID when the source provides it |
 | attribution | Verified, best-effort, unavailable or ambiguous |
 | flags | Truncated, late, duplicate, source-loss or partial-data flags |
+| operation_status | Provider operation result/status when available |
+| payload_type / payload_length | Typed payload discriminator and byte length |
 
-The typed payload is selected by `kind`:
+The initial payload variants are:
 
-- Process: image path/basename where permitted, parent relationship and lifecycle action.
-- File: normalized path, operation class and result when provided by the source. Never include file contents.
-- Registry: key path, operation class and result when provided. Never include value data by default.
-- Network: protocol, local/remote endpoint and connection state only when collected by a supported provider. Do not imply packet inspection.
+- **Process:** no variable payload in the current ABI prototype; process start/stop metadata is carried in the fixed header. Full image path is a later privacy-reviewed addition.
+- **File:** UTF-16LE path bytes without a trailing NUL, with file operation represented by the closed event-kind enum.
+- **Registry:** UTF-16LE key path bytes without a trailing NUL, with registry operation represented by the closed event-kind enum. Registry value data is not collected.
+- **Network:** fixed version-1 payload containing address family, protocol, state, local/remote ports and local/remote address bytes. It does not contain packets.
+
+UTF-16 path payloads are validated for even byte length, no embedded NUL and valid surrogate pairing. Network payloads require IPv4/IPv6 family and TCP/UDP protocol identifiers. Unknown kinds, payload mismatches, unsupported schema versions, reserved bits and mismatched source/session identity are rejected before queue insertion.
 
 A payload field that a provider does not supply remains explicitly unavailable; it must not be synthesized as an empty string that looks like a known value.
 
@@ -95,6 +108,8 @@ A process event with a creation timestamp can be correlated to the matching proc
 The existing exact executable path + on-disk SHA-256 profile key remains a policy-profile key, not proof of the bytes mapped into a process. Correlation must not upgrade it into a cryptographic process identity.
 
 Handle out-of-order events by retaining a small, bounded correlation window. Late arrivals remain in history with a late flag; they must not rewrite an already displayed decision as if the event had arrived on time. A process exit closes the correlation window for that instance. PID reuse creates a new instance.
+
+The queue's source sequence is assigned by the adapter at ingestion and must increase even when provider timestamps arrive out of order. Provider event IDs are retained as metadata; the current queue does not deduplicate on provider event ID.
 
 ## 6. Provider strategy and coverage
 
@@ -124,16 +139,17 @@ Retain the current IP Helper snapshot as a low-cost baseline. A future event sou
 
 ## 7. Resource and privacy limits
 
-Initial engineering limits (subject to measurement and tests):
+Initial engineering limits:
 
 - Native ingress queue: maximum 4,096 records and 8 MiB, whichever is reached first.
+- Maximum per-event payload: 64 KiB.
 - Transfer batch: maximum 256 records.
 - In-memory UI history: maximum 2,048 normalized events.
 - Maximum retained path length: 32,768 UTF-16 code units; reject or explicitly truncate with a flag.
 - No command lines, file contents, registry value data or packet payloads in the default profile.
 - No event upload, remote telemetry or mandatory account.
 
-Limits must be centralized constants, not duplicated across adapters. Track queue high-water mark, dropped records, provider loss and parse failures per source. Benchmark idle CPU, memory and event-heavy workloads on Windows 11 before enabling collectors by default.
+Queue count/byte/payload limits are centralized in `native/observed_event_queue.h`. Other pipeline limits must also be centralized rather than duplicated across adapters. Track queue high-water mark, dropped records, provider loss and parse failures per source. Benchmark idle CPU, memory and event-heavy workloads on Windows 11 before enabling collectors by default.
 
 ## 8. Policy dry-run boundary
 
@@ -190,16 +206,17 @@ No collector may request elevation just to improve its coverage. If a provider r
 - Verify application exit while events are arriving.
 - Document observed coverage and blind spots for each Windows build tested.
 
-Portable shims can validate normalization and queue logic, but they cannot prove ETW provider behavior or Windows ABI correctness. Windows CI compilation is necessary but is not a substitute for live Windows 11 validation.
+Portable tests validate the native queue and validator logic, but they do not prove ETW provider behavior, concurrent stress behavior, Windows ABI correctness or live Windows integration. Windows CI compilation is necessary but is not a substitute for live Windows 11 validation.
 
 ## 11. Implementation sequence
 
-1. Add normalized event types, source lifecycle state and pure validation/correlation functions. Keep existing process snapshot behavior unchanged.
-2. Add a bounded queue and batch ABI with portable native tests.
-3. Add the process ETW adapter behind an explicit opt-in setting; compare it against snapshot reconciliation.
-4. Add per-source diagnostics and a bounded Activity timeline.
-5. Prototype file and registry ETW adapters separately, each with its own coverage statement and tests.
-6. Connect only validated normalized records to policy dry-run.
-7. Consider persistent event history only after rotation, corruption recovery, privacy controls and disk-budget tests exist.
+1. [x] Add normalized event types and pure payload validation.
+2. [x] Add a bounded native SPSC queue with per-source sequence/loss counters and portable tests.
+3. Add process-instance correlation and a bounded batch-transfer ABI into Blood.
+4. Add the process ETW adapter behind an explicit opt-in setting; compare it against snapshot reconciliation.
+5. Add per-source diagnostics and a bounded Activity timeline.
+6. Prototype file and registry ETW adapters separately, each with its own coverage statement and tests.
+7. Connect only validated normalized records to policy dry-run.
+8. Consider persistent event history only after rotation, corruption recovery, privacy controls and disk-budget tests exist.
 
-The current release remains read-only and snapshot-based until these steps are implemented and validated.
+The current release remains read-only and snapshot-based until these steps are integrated and validated.
