@@ -60,7 +60,7 @@ The shim does not validate the Windows SDK ABI, Windows linker behavior or live 
 
 ## Windows integration checks
 
-Before the Blood checks and build, the Windows script runs `scripts/test-powershell.ps1`, which parses every `scripts/*.ps1` file with the PowerShell language parser, and `scripts/test-setup-contract.ps1`, which checks the pinned compiler, WinGet package IDs, Windows 11 SDK/MSVC requirements, fail-fast build steps, non-elevated WMI guard, README bootstrap instructions and diagnostic privacy/redaction expectations. These are syntax and source-contract checks: they do not execute the dependency installation sequence or validate WMI permissions.
+Before the Blood checks and build, the Windows script runs `scripts/test-powershell.ps1`, which parses every `scripts/*.ps1` file with the PowerShell language parser, and `scripts/test-setup-contract.ps1`, which checks the pinned compiler, WinGet package IDs, Windows 11 SDK/MSVC requirements, fail-fast build steps, non-elevated WMI guard, README bootstrap instructions and diagnostic privacy/redaction expectations. These are syntax and source-contract checks: they verify the bootstrap refuses unexpected Git origins and dirty worktrees, and that the batch launcher delegates to the canonical setup script. They do not execute the dependency installation sequence or validate WMI permissions.
 
 The Windows GitHub Actions job installs Blood and runs blood check, blood test, blood lint and blood build --dev appisolation.main -o dist\\AppIsolation.exe.
 
