@@ -119,6 +119,8 @@ A process ETW collector is not an unconditional next step. Microsoft documents t
 
 AppIsolation must not elevate automatically, change group membership, install a service or reconfigure local security policy. A future ETW collector may run only when the current token already has the required rights. On access denied, it must report that source as unavailable/degraded and leave manual process snapshots working.
 
+The application now includes a read-only token-membership probe and an About-page diagnostic. It checks the current effective token for Administrators, Performance Log Users, LocalSystem, LocalService and NetworkService SIDs and displays potential session eligibility. This is only a preflight hint: it does not verify provider-specific ACLs, create a session, change privileges or guarantee that StartTrace will succeed.
+
 The Process_V2 event schema includes payload ProcessId and ParentId; process-start events may be logged in the creator's context, so the collector must not infer the child identity from EVENT_HEADER.ProcessId. Do not collect CommandLine by default. EVENT_ENABLE_PROPERTY_PROCESS_START_KEY is a promising boot-scoped identity, but its association with the subject process must be verified per event type before using it for correlation.
 
 ProcessTrace blocks and may deliver events out of order. Any consumer must use a dedicated worker thread, preserve source sequence and timestamps separately, perform bounded parsing only in callbacks, and stop/join/close the source cleanly.
