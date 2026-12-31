@@ -32,6 +32,8 @@ $checks = @(
     @{ Name = 'Checks the MSVC x64 compiler and SDK libraries'; Passed = ($setup.Contains('Hostx64') -and $setup.Contains('libucrt.lib') -and $setup.Contains('Kernel32.Lib')) }
     @{ Name = 'Preserves the current PowerShell PATH'; Passed = ($setup.Contains('$env:Path -split') -and $setup.Contains('HashSet[string]')) }
     @{ Name = 'Creates a setup transcript and support bundle'; Passed = ($setup.Contains('Start-Transcript') -and $setup.Contains('collect-support-bundle.ps1')) }
+    @{ Name = 'Redacts account and computer identifiers in setup logs'; Passed = ($collector.Contains('USERPROFILE') -and $collector.Contains('USERDOMAIN') -and $collector.Contains('COMPUTERNAME')) }
+    @{ Name = 'Does not enumerate the process environment into diagnostics'; Passed = ($collector -notmatch 'Get-ChildItem\\s+Env:') }
     @{ Name = 'Build uses fail-fast native command execution'; Passed = ($build.Contains('Invoke-CheckedNative') -and $build.Contains('$LASTEXITCODE')) }
     @{ Name = 'Build runs Blood check, tests, lint and Windows build'; Passed = ($build.Contains("'check'") -and $build.Contains("'test'") -and $build.Contains("'lint'") -and $build.Contains("'build'")) }
     @{ Name = 'Build compiles the native WMI smoke harness'; Passed = $build.Contains('build-wmi-process-source-smoke.ps1') }
@@ -45,7 +47,7 @@ foreach ($check in $checks) {
     if ($check.Passed) {
         Write-Host ("Setup contract OK: {0}" -f $check.Name)
     } else {
-        Write-Error ("Setup contract FAILED: {0}" -f $check.Name)
+        Write-Host ("Setup contract FAILED: {0}" -f $check.Name) -ForegroundColor Red
         $failed++
     }
 }
