@@ -8,7 +8,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Read-only process count and established IPv4 TCP count.
 - [x] Pure policy evaluator and unit tests.
 - [x] Navigable UI pages and portable C tests.
-- [ ] Verify Blood check/test/lint/build on Windows CI.
+- [x] Verify Blood check/test/lint/build on Windows CI.
 
 ## 0.2.x — Process inventory and observation
 
@@ -31,10 +31,12 @@ A milestone is complete only when implementation, automated tests, Windows valid
 
 ## 0.3.x — Rules and user decisions
 
-- [ ] Application identity profiles.
-- [ ] Allow / ask / deny rules per action type.
-- [ ] Precedence, conflict diagnostics and explainable preview.
-- [ ] Dry-run before enforcement.
+- [x] Global session-only Observe / Ask / Block preview for file reads, file writes, registry changes, network connections and child-process starts.
+- [x] Network allow/block precedence and mutually exclusive UI controls.
+- [x] Explainable preview outcomes, explicit reset-to-defaults and no-enforcement disclosure.
+- [ ] Application identity profiles and per-application rule assignment.
+- [ ] Persistent local rule storage with safe migration and recovery.
+- [ ] Dry-run against collected events before any enforcement.
 
 ## 0.4.x — Isolation experiments
 

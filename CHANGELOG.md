@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0-dev — Interactive policy preview
+
+- Connect the existing policy evaluator to the Rules page.
+- Add global session-only Observe / Ask / Block previews for file reads, file writes, registry changes, network connections and child-process starts.
+- Add independent preview toggles and restore-to-defaults behavior.
+- Make network Allow and Block choices mutually exclusive in the UI; retain evaluator-level Block precedence.
+- State clearly that settings reset on exit and do not issue prompts, intercept events or enforce Windows controls.
+- Expand policy tests for read-observation changes, network modes and independent action blocks.
+
 ## 0.2.6-dev — Snapshot-derived process activity history
 
 - Add a bounded native process snapshot comparator that infers starts, exits and PID-reuse exit/start pairs across two successful snapshots.
