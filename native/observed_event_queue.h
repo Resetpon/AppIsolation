@@ -175,6 +175,21 @@ ai_event_queue_status ai_event_queue_pop(
     size_t *payload_length_out
 );
 
+/* Drain up to event_capacity records. Payloads are concatenated in payload_storage
+ * in event order; each event's payload_length determines its slice. On
+ * BUFFER_TOO_SMALL, any earlier records in this call have been consumed and
+ * their counts/bytes are returned, while the first non-fitting record remains
+ * queued. A full event array returns OK; call again to drain more. */
+ai_event_queue_status ai_event_queue_pop_batch(
+    ai_event_queue *queue,
+    ai_observed_event *events_out,
+    size_t event_capacity,
+    void *payload_storage,
+    size_t payload_capacity,
+    size_t *event_count_out,
+    size_t *payload_bytes_out
+);
+
 void ai_event_queue_get_metrics(const ai_event_queue *queue, ai_event_queue_metrics *metrics_out);
 
 #ifdef __cplusplus
