@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased — Opaque Blood/native event pipeline bridge
+## Unreleased — Normalized manual process-snapshot transfer\n\n- Add a distinct `PROCESS_SNAPSHOT` source so manually inferred process deltas are never labelled as ETW.\n- Capture numeric UTC FILETIME and QPC timestamps alongside the existing formatted detection-time string in the process-diff ABI.\n- Convert successful process-start/exit snapshot deltas to normalized version-1 headers in Blood, transfer them through the C-owned queue, drain in batches of at most 256 and retain a separate bounded normalized-event history.\n- Keep the existing process-specific Activity history for image names and human-readable timestamps; expose normalized transfer totals and bridge errors separately.\n- Add source validation and correlation coverage for the manual snapshot source.\n\n## Unreleased — Opaque Blood/native event pipeline bridge
 
 - Add a C-owned opaque handle API for queue creation, validated event push, ordered batch dequeue, metrics and destruction.
 - Keep C11 atomics, queue pointers and allocations inside the native layer; expose only a 64-bit process-local token and fixed-layout event/metrics buffers to Blood.
 - Cap active contexts at four, reject stale handles, require lock-free handle lookup atomics and require producer/consumer shutdown before destroy.
-- Add Blood `@repr(C)` declarations and FFI symbol declarations; the UI does not call the bridge yet.
+- Add Blood `@repr(C)` declarations and FFI symbol declarations; the bridge is now used for normalized manual process-snapshot deltas, but no live provider is connected.
 - Add portable bridge tests for create/round-trip/batch-pop/metrics/context limits/stale handles, invalid source values, UTF-16 payload retry and queue-metrics ABI size.
 - Move the 200,000-record pthread stress test through the opaque handle API to exercise concurrent push, batch-pop and metrics lookup via the public bridge.
 
@@ -52,7 +52,7 @@
 - Drop newest records on capacity exhaustion and expose queued counts/bytes, dropped/invalid/duplicate-sequence counters and high-water marks.
 - Reject queue initialization on targets where the required 64-bit atomics are not lock-free, preserving the nonblocking SPSC contract.
 - Add portable C regression coverage for payload validation, count/byte limits, ring wraparound, buffer-too-small retry and source/session mismatch.
-- Compile the queue and correlation helper as part of the Windows target; the Blood UI does not call them and no ETW adapters, Activity integration or policy enforcement is added.
+- Compile the queue, correlation helper and bridge as part of the Windows target. Blood uses the bridge for manual process-snapshot deltas; no ETW/WMI adapters or policy enforcement are added.
 
 ## 0.3.2-dev — Durable local settings and recovery
 
