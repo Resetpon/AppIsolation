@@ -21,7 +21,7 @@ static int ai_event_is_network_kind(uint16_t kind) {
     return kind == AI_EVENT_NETWORK_CONNECT || kind == AI_EVENT_NETWORK_DISCONNECT;
 }
 static int ai_event_source_is_valid(uint32_t source) {
-    return source >= AI_EVENT_SOURCE_PROCESS_ETW && source <= AI_EVENT_SOURCE_NETWORK;
+    return source >= AI_EVENT_SOURCE_PROCESS_ETW && source <= AI_EVENT_SOURCE_PROCESS_SNAPSHOT;
 }
 static int ai_event_attribution_is_valid(uint32_t attribution) {
     return attribution <= AI_EVENT_ATTRIBUTION_AMBIGUOUS;
