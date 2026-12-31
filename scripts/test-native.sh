@@ -22,3 +22,12 @@ FILE_OUT="${TMPDIR:-/tmp}/appisolation-file-identity-tests"
   "$ROOT/tests/native/file_identity_tests.c" \
   -o "$FILE_OUT"
 "$FILE_OUT"
+
+EVENT_OUT="${TMPDIR:-/tmp}/appisolation-observed-event-queue-tests"
+"$CC_BIN" \
+  -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+  -I"$ROOT/native" \
+  "$ROOT/native/observed_event_queue.c" \
+  "$ROOT/tests/native/observed_event_queue_tests.c" \
+  -o "$EVENT_OUT"
+"$EVENT_OUT"
