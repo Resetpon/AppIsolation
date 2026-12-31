@@ -14,6 +14,8 @@ Write-Host $bloodVersion
 if ($bloodVersion -notmatch '(?<![0-9.])v?0\.0\.28(?![0-9.])') {
     throw 'This checkout pins Blood 0.0.28. Install that exact version using the official Windows installer.'
 }
+Write-Host '== Resolve and lock Blood dependencies =='
+blood pkg lock
 Write-Host '== Portable native bridge tests =='
 if ((Get-Command bash -ErrorAction SilentlyContinue) -and (Get-Command cc -ErrorAction SilentlyContinue)) {
     bash ./scripts/test-native.sh

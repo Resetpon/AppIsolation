@@ -10,9 +10,9 @@
 
 uint32_t ai_process_count(void);
 uint32_t ai_established_tcp_count(void);
-uint32_t ai_process_diff(const ai_process_record *previous,size_t previous_count,
- const ai_process_record *current,size_t current_count,ai_process_event *events,
- size_t event_capacity,uint32_t *events_dropped);
+uint32_t ai_process_diff(const ai_process_record *previous,size_t previous_capacity,size_t previous_count,
+ const ai_process_record *current,size_t current_capacity,size_t current_count,
+ ai_process_event *events,size_t event_capacity,uint32_t *events_dropped);
 uint32_t ai_process_tcp_counts(ai_process_record *records,size_t capacity,size_t process_count,uint32_t *established_total,uint32_t *win32_error);
 
 enum {
