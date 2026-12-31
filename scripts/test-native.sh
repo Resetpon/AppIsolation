@@ -41,6 +41,15 @@ CORRELATION_OUT="${TMPDIR:-/tmp}/appisolation-process-event-correlation-tests"
   -o "$CORRELATION_OUT"
 "$CORRELATION_OUT"
 
+LIFECYCLE_OUT="${TMPDIR:-/tmp}/appisolation-source-lifecycle-tests"
+"$CC_BIN" \
+  -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+  -I"$ROOT/native" \
+  "$ROOT/native/source_lifecycle.c" \
+  "$ROOT/tests/native/source_lifecycle_tests.c" \
+  -o "$LIFECYCLE_OUT"
+"$LIFECYCLE_OUT"
+
 ETW_OUT="${TMPDIR:-/tmp}/appisolation-etw-access-probe-tests"
 "$CC_BIN" \
   -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
