@@ -132,10 +132,14 @@ try {
 
     Write-Host '== Verify Clang toolchain =='
     $clangOutput = (& clang --version 2>&1 | Out-String)
-    if ($LASTEXITCODE -ne 0 -or $clangOutput -notmatch '(?im)\bclang version\s+(\d+)\.') {
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not query Clang. Install LLVM 16 or newer.'
+    }
+    $clangVersionMatch = [regex]::Match($clangOutput, '(?im)\bclang version\s+(\d+)\.')
+    if (-not $clangVersionMatch.Success) {
         throw 'Could not determine the installed Clang version. Install LLVM 16 or newer.'
     }
-    $clangMajor = [int]$Matches[1]
+    $clangMajor = [int]$clangVersionMatch.Groups[1].Value
     if ($clangMajor -lt 16) {
         Write-Host "Clang $clangMajor is too old; upgrading LLVM through WinGet."
         & winget upgrade --id LLVM.LLVM --exact --source winget --accept-package-agreements --accept-source-agreements
@@ -144,10 +148,14 @@ try {
         }
         Refresh-ProcessPath
         $clangOutput = (& clang --version 2>&1 | Out-String)
-        if ($LASTEXITCODE -ne 0 -or $clangOutput -notmatch '(?im)\bclang version\s+(\d+)\.') {
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Could not query Clang after the LLVM upgrade.'
+        }
+        $clangVersionMatch = [regex]::Match($clangOutput, '(?im)\bclang version\s+(\d+)\.')
+        if (-not $clangVersionMatch.Success) {
             throw 'Could not verify Clang after the LLVM upgrade.'
         }
-        $clangMajor = [int]$Matches[1]
+        $clangMajor = [int]$clangVersionMatch.Groups[1].Value
         if ($clangMajor -lt 16) { throw "Clang 16 or newer is required; found version $clangMajor." }
     }
     Write-Host "Clang major version: $clangMajor"
