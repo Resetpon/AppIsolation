@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Windows setup and diagnostic bundle
+
+- Add a PowerShell setup script that installs Git/LLVM, the Visual C++ Build Tools workload and Windows SDK through WinGet, then installs the pinned Blood 0.0.28 toolchain and builds the application.
+- Make the build script fail immediately on native command errors and run the portable native suite on Windows when Git Bash and Clang are present.
+- Add a redacted support ZIP containing system/tool versions, Git branch/commit/status, setup transcript and native WMI smoke-test JSON; ignore local diagnostics in Git.
+
 ## Unreleased — Experimental opt-in WMI process source
 
 - Add a dedicated COM MTA worker subscribing to `Win32_ProcessStartTrace` and `Win32_ProcessStopTrace` via semisynchronous WQL queries and finite 50-ms `Next` waits.
