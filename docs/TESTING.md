@@ -35,6 +35,8 @@ The source-lifecycle suite compiles without the Win32 shim. It covers initializa
 
 The ETW access-probe suite compiles against the Win32 shim and tests read-only membership mapping for Administrators, Performance Log Users, LocalSystem, LocalService and NetworkService. It verifies the standard-session and NT Kernel Logger eligibility hints, invalid arguments and failure handling with cleared partial outputs. The tests mock CreateWellKnownSid and CheckTokenMembership; they do not prove real machine policy, provider ACLs or that a particular ETW session will start.
 
+The WMI source normalizer at `native/wmi_process_event.c` has portable C tests for start/stop records, provider timestamps, missing optional fields, partial flags, exit status, invalid IDs and output clearing. The COM source worker in `native/wmi_process_source.c` is included in the Windows target; CI verifies it compiles and the Blood Activity FFI/Start/Stop path passes Blood checks/build. This is compile-time validation only: CI does not start a real WMI subscription or prove standard-user permissions, event completeness, queue-loss behavior under churn or COM shutdown on an actual Windows 11 account.
+
 The WMI feasibility probe at `scripts/probe-wmi-process-events.ps1` is a manual Windows PowerShell 5.1 diagnostic. Run it from a non-elevated console with:
 
 ```powershell
@@ -43,7 +45,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\probe-wmi-proc
 
 It checks subscription startup and process start/stop records for one short-lived child process, then stops and disposes both watchers. The output includes the current identity, whether the token is in the Administrators role, the sample PID and a JSON result. It does not elevate or modify system configuration. This script has not been executed on a real Windows 11 standard-user account in this development environment; a passing run on a user's machine is required before marking WMI feasibility verified.
 
-The ETW research document records the Windows session-control permission boundary and the manual WMI feasibility probe. Its standard-user execution remains outstanding. The application probe only inspects current-token SID membership: it does not elevate, adjust privileges, modify groups, install a service or start an ETW/WMI collector. No ETW/WMI collector exists.
+The ETW research document records the Windows session-control permission boundary and the manual WMI feasibility probe. Its standard-user execution remains outstanding. The application ETW probe only inspects current-token SID membership: it does not elevate, adjust privileges, modify groups, install a service or start an ETW session. An experimental WMI worker is implemented separately and starts only when the user explicitly selects Start in Activity; its real standard-user behavior remains unverified.
 
 The shim does not validate the Windows SDK ABI, Windows linker behavior or live Windows runtime behavior.
 
