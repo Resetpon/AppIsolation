@@ -6,6 +6,7 @@
 - Validate source/session identity, monotonically increasing per-session sequence numbers, typed payloads, UTF-16LE paths and network endpoint payloads before enqueue.
 - Add a caller-allocated, allocation-free SPSC ring queue bounded to 4,096 records, 8 MiB of retained bytes and 64 KiB per-event payload.
 - Drop newest records on capacity exhaustion and expose queued counts/bytes, dropped/invalid/duplicate-sequence counters and high-water marks.
+- Reject queue initialization on targets where the required 64-bit atomics are not lock-free, preserving the nonblocking SPSC contract.
 - Add portable C regression coverage for payload validation, count/byte limits, ring wraparound, buffer-too-small retry and source/session mismatch.
 - Keep the queue isolated from the running app: no ETW adapters, Blood bridge, Activity integration, or policy enforcement is added in this change.
 
