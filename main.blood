@@ -1182,7 +1182,7 @@ fn draw_source_coverage(s: State, mut v: ui.View<Msg>) {
         }
         v.row("source-wmi", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "WMI process events", ui.StyleId.none())
-            v.text("source-state", if s.wmi_source_handle == 0u64 { "Not started · opt-in observer" } else { wmi_source_status_text(s.wmi_source_state) }, ui.StyleId.none())
+            v.text("source-state", if s.wmi_queue_handle == 0u64 { "Not started · opt-in observer" } else { wmi_source_status_text(s.wmi_source_state) }, ui.StyleId.none())
         }
         v.row("source-file-registry", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "File / registry events", ui.StyleId.none())
@@ -1203,17 +1203,17 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         v.text("status", "SNAPSHOT DELTAS  ·  NOT REAL-TIME", ui.StyleId.none())
         v.text("description", "Manual snapshot deltas are not real-time. Optional WMI can observe process start/stop events on a worker; press Refresh to transfer its bounded queue into this view.", ui.StyleId.none())
         v.row("wmi-controls", ui.Box { gap: 10.0, h: .Fixed(32.0), align: .Center }) { mut v =>
-            v.text("wmi-control-label", if s.wmi_source_handle == 0u64 { "WMI process notifications · opt-in" } else { "WMI · ${wmi_source_status_text(s.wmi_source_state)}" }, ui.StyleId.none())
-            if s.wmi_source_handle == 0u64 {
+            v.text("wmi-control-label", if s.wmi_queue_handle == 0u64 { "WMI process notifications · opt-in" } else { "WMI · ${wmi_source_status_text(s.wmi_source_state)}" }, ui.StyleId.none())
+            if s.wmi_source_handle == 0u64 && s.wmi_queue_handle == 0u64 {
                 v.button("wmi-start", "Start WMI monitoring", .StartWmiSource)
             } else {
-                v.button("wmi-stop", "Stop WMI monitoring", .StopWmiSource)
+                v.button("wmi-stop", "Stop / finish cleanup", .StopWmiSource)
             }
         }
         if s.wmi_start_stop_status != 0u32 {
             v.text("wmi-source-error", "WMI source status ${s.wmi_start_stop_status} · Win32 ${s.wmi_win32_error} · HRESULT ${s.wmi_hresult}", ui.StyleId.none())
         }
-        if s.wmi_source_handle != 0u64 {
+        if s.wmi_queue_handle != 0u64 {
             v.text("wmi-source-counters", "${s.wmi_events_seen} parsed · ${s.wmi_queue_dropped} queue drops · ${s.wmi_malformed_events} malformed · last queue status ${s.wmi_last_queue_status}", ui.StyleId.none())
             v.text("wmi-source-note", "The worker runs independently; this page drains at most 256 buffered WMI events per Refresh. The queue is bounded and may drop events during bursts.", ui.StyleId.none())
         } else {
