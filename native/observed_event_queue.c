@@ -21,7 +21,7 @@ static int ai_event_is_network_kind(uint16_t kind) {
     return kind == AI_EVENT_NETWORK_CONNECT || kind == AI_EVENT_NETWORK_DISCONNECT;
 }
 static int ai_event_source_is_valid(uint32_t source) {
-    return source >= AI_EVENT_SOURCE_PROCESS_ETW && source <= AI_EVENT_SOURCE_PROCESS_SNAPSHOT;
+    return source >= AI_EVENT_SOURCE_PROCESS_ETW && source <= AI_EVENT_SOURCE_PROCESS_WMI;
 }
 static int ai_event_attribution_is_valid(uint32_t attribution) {
     return attribution <= AI_EVENT_ATTRIBUTION_AMBIGUOUS;
@@ -114,7 +114,8 @@ ai_event_queue_status ai_observed_event_validate(
 
     if (ai_event_is_process_kind(event->kind)) {
         return (expected_source == AI_EVENT_SOURCE_PROCESS_ETW
-                || expected_source == AI_EVENT_SOURCE_PROCESS_SNAPSHOT)
+                || expected_source == AI_EVENT_SOURCE_PROCESS_SNAPSHOT
+                || expected_source == AI_EVENT_SOURCE_PROCESS_WMI)
             && event->payload_type == AI_EVENT_PAYLOAD_NONE && payload_length == 0u
             ? AI_EVENT_QUEUE_OK : AI_EVENT_QUEUE_INVALID_EVENT;
     }
