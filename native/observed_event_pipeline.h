@@ -21,10 +21,12 @@ typedef enum ai_event_pipeline_status {
     AI_EVENT_PIPELINE_INVALID_HANDLE = 5u
 } ai_event_pipeline_status;
 
-/* The returned 64-bit value is an opaque handle, not a stable identifier.
+/* The returned 64-bit value is an opaque token, never a pointer, and stale
+ * tokens are rejected. It is process-local and not a persistent identifier.
  * Create/destroy belong to the controller thread. Before destroy, the caller
- * MUST stop and join the queue's producer and stop its consumer.
- * Exactly one producer and one consumer may use each handle. */
+ * MUST stop and join the queue's producer and stop its consumer. Destroy also
+ * discards any records that were not drained. Exactly one producer and one
+ * consumer may use each handle. */
 uint64_t ai_event_pipeline_create(
     uint32_t source,
     uint64_t source_session_id,
