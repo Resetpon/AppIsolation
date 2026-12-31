@@ -88,7 +88,7 @@ SHA-256 описывает файл, который находится по ук
 Для полной установки зависимостей, тестов и сборки открой PowerShell и выполни команду из раздела установки ниже. Установщик использует WinGet и официальный installer Blood 0.0.28; Visual Studio Installer может запросить UAC. Он не меняет политики безопасности Windows.
 
 ```powershell
-.\\scripts\\setup-windows.ps1
+.\scripts\setup-windows.ps1
 ```
 
 Сборка создаёт `dist\AppIsolation.exe`, компилирует WMI smoke harness и запускает Blood/PowerShell/native проверки, если инструменты доступны.
