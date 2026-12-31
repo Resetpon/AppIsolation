@@ -19,7 +19,7 @@
 
 _Static_assert(sizeof(ai_process_record) == 560u, "ai_process_record ABI layout changed");
 _Static_assert(offsetof(ai_process_record, image_name) == 36u, "ai_process_record field offsets changed");
-_Static_assert(sizeof(ai_process_event) == 600u, "ai_process_event ABI layout changed");
+_Static_assert(sizeof(ai_process_event) == 616u, "ai_process_event ABI layout changed");
 _Static_assert(offsetof(ai_process_event, image_name) == 24u, "ai_process_event field offsets changed");
 _Static_assert(offsetof(ai_process_event, detected_at_utc) == 544u, "ai_process_event field offsets changed");
 _Static_assert(sizeof(WCHAR) == sizeof(uint16_t), "Windows WCHAR must be 16 bits");
@@ -185,6 +185,7 @@ static void ai_emit_process_event(
     const ai_process_record *row,
     uint32_t type,
     const FILETIME *detected_at,
+    uint64_t detected_qpc,
     ai_process_event *events,
     size_t event_capacity,
     uint32_t *stored_count,
@@ -206,6 +207,10 @@ static void ai_emit_process_event(
     event->creation_time_100ns = row->creation_time_100ns;
     memcpy(event->image_name, row->image_name, sizeof(event->image_name));
     ai_format_event_detection_time(detected_at, event->detected_at_utc);
+    event->detected_at_utc_100ns =
+        ((uint64_t)detected_at->dwHighDateTime << 32u)
+        | (uint64_t)detected_at->dwLowDateTime;
+    event->detected_qpc = detected_qpc;
     ++(*stored_count);
 }
 
@@ -280,7 +285,12 @@ uint32_t ai_process_diff(
     }
 
     FILETIME detected_at;
+    LARGE_INTEGER detected_qpc;
     GetSystemTimeAsFileTime(&detected_at);
+    ZeroMemory(&detected_qpc, sizeof(detected_qpc));
+    (void)QueryPerformanceCounter(&detected_qpc);
+    const uint64_t detected_qpc_value = detected_qpc.QuadPart > 0
+        ? (uint64_t)detected_qpc.QuadPart : 0u;
     uint32_t stored_count = 0u;
 
     /* Exits are emitted before starts, so PID reuse appears as an exit/start pair. */
@@ -297,7 +307,7 @@ uint32_t ai_process_diff(
         if (probes == AI_PROCESS_DIFF_BUCKET_COUNT
             || current_buckets[slot].row_index_plus_one == 0u) {
             ai_emit_process_event(
-                old_row, AI_PROCESS_EVENT_EXITED, &detected_at,
+                old_row, AI_PROCESS_EVENT_EXITED, &detected_at, detected_qpc_value,
                 events, event_capacity, &stored_count, events_dropped
             );
             continue;
@@ -317,7 +327,7 @@ uint32_t ai_process_diff(
                 events, event_capacity, &stored_count, events_dropped
             );
             ai_emit_process_event(
-                new_row, AI_PROCESS_EVENT_STARTED, &detected_at,
+                new_row, AI_PROCESS_EVENT_STARTED, &detected_at, detected_qpc_value,
                 events, event_capacity, &stored_count, events_dropped
             );
         }
@@ -326,7 +336,7 @@ uint32_t ai_process_diff(
     for (size_t i = 0u; i < current_count; ++i) {
         if (!current_matched[i]) {
             ai_emit_process_event(
-                &current[i], AI_PROCESS_EVENT_STARTED, &detected_at,
+                &current[i], AI_PROCESS_EVENT_STARTED, &detected_at, detected_qpc_value,
                 events, event_capacity, &stored_count, events_dropped
             );
         }
