@@ -184,24 +184,36 @@ fn valid_saved_settings(schema_version: u32, profiles: [AppPolicyProfile]) -> bo
         return false
     }
     for i in 0u64..profiles.len() {
-        let profile = profiles[i]
-        if profile.image_path.len() == 0u64 || profile.image_path.len() > 8192u64
-            || profile.signer_subject.len() > 4096u64 || !valid_sha256_text(profile.sha256_hex) {
+        if profiles[i].image_path.len() == 0u64 || profiles[i].image_path.len() > 8192u64
+            || profiles[i].signer_subject.len() > 4096u64 || !valid_sha256_text(profiles[i].sha256_hex) {
             return false
         }
-        for k in 0u64..profile.image_path.len() {
-            if profile.image_path.byte(k) == 0u8 { return false }
+        for k in 0u64..profiles[i].image_path.len() {
+            if profiles[i].image_path.byte(k) == 0u8 { return false }
         }
         for j in 0u64..i {
             if app_profile_matches(
                 profiles[j].image_path, profiles[j].sha256_hex,
-                profile.image_path, profile.sha256_hex,
+                profiles[i].image_path, profiles[i].sha256_hex,
             ) {
                 return false
             }
         }
     }
     true
+}
+
+fn copy_app_profiles(profiles: [AppPolicyProfile]) -> Vec<AppPolicyProfile> {
+    let copied: Vec<AppPolicyProfile> = Vec.new()
+    for i in 0u64..profiles.len() {
+        copied.push(AppPolicyProfile {
+            image_path: profiles[i].image_path.clone(),
+            sha256_hex: profiles[i].sha256_hex.clone(),
+            signer_subject: profiles[i].signer_subject.clone(),
+            policy: profiles[i].policy,
+        })
+    }
+    copied
 }
 
 /// Return a decoded and validated settings document together with its original bytes.
@@ -306,7 +318,7 @@ fn save_settings_to_paths(
     let saved = SavedSettings {
         schema_version: SETTINGS_SCHEMA_VERSION,
         global_policy: policy,
-        app_profiles: profiles.to_vec(),
+        app_profiles: copy_app_profiles(profiles),
     }
     let encoded = std.json.encode(saved)
     try {
@@ -533,10 +545,12 @@ test "settings JSON round-trips global policy and application profiles" {
         signer_subject: "CN=Example",
         policy: appisolation.policy.Policy { block_file_writes: true, allow_network: true },
     }
+    let sample_profiles: Vec<AppPolicyProfile> = Vec.new()
+    sample_profiles.push(sample)
     let settings = SavedSettings {
         schema_version: SETTINGS_SCHEMA_VERSION,
         global_policy: appisolation.policy.Policy { observe_file_reads: false },
-        app_profiles: [sample].to_vec(),
+        app_profiles: sample_profiles,
     }
     let encoded = std.json.encode(settings)
     let decoded = std.json.decode<SavedSettings>(encoded)?
@@ -553,28 +567,28 @@ test "settings validation rejects unknown schemas, invalid hashes and duplicate 
     assert valid_saved_settings(SETTINGS_SCHEMA_VERSION, empty.view_of())
     assert !valid_saved_settings(SETTINGS_SCHEMA_VERSION + 1u32, empty.view_of())
 
-    let invalid: Vec<AppPolicyProfile> = [AppPolicyProfile {
+    let invalid: Vec<AppPolicyProfile> = Vec.new()
+    invalid.push(AppPolicyProfile {
         image_path: "C:/Apps/sample.exe",
         sha256_hex: "not-a-digest",
         signer_subject: "",
         policy: appisolation.policy.Policy {},
-    }].to_vec()
+    })
     assert !valid_saved_settings(SETTINGS_SCHEMA_VERSION, invalid.view_of())
 
-    let duplicate: Vec<AppPolicyProfile> = [
-        AppPolicyProfile {
-            image_path: "C:/Apps/sample.exe",
-            sha256_hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            signer_subject: "",
-            policy: appisolation.policy.Policy {},
-        },
-        AppPolicyProfile {
-            image_path: "C:/Apps/sample.exe",
-            sha256_hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            signer_subject: "",
-            policy: appisolation.policy.Policy { block_network: true },
-        },
-    ].to_vec()
+    let duplicate: Vec<AppPolicyProfile> = Vec.new()
+    duplicate.push(AppPolicyProfile {
+        image_path: "C:/Apps/sample.exe",
+        sha256_hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        signer_subject: "",
+        policy: appisolation.policy.Policy {},
+    })
+    duplicate.push(AppPolicyProfile {
+        image_path: "C:/Apps/sample.exe",
+        sha256_hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        signer_subject: "",
+        policy: appisolation.policy.Policy { block_network: true },
+    })
     assert !valid_saved_settings(SETTINGS_SCHEMA_VERSION, duplicate.view_of())
 }
 
@@ -600,10 +614,17 @@ test "settings save rotates a valid backup and recovers without overwriting it" 
         assert recovered.policy.block_file_writes
         assert !recovered.policy.allow_network
 
-        // Recovery itself must not mutate either file; a subsequent save of the recovered
-        // values must not rotate the corrupt primary over the known-good backup.
+        // Recovery itself must not mutate either file. Saving the recovered values must not
+        // rotate the corrupt primary over the known-good backup.
         let recovered_again = load_saved_settings_from_paths(primary, backup)
         assert recovered_again.status == 2u32 && recovered_again.policy.block_file_writes
+        assert save_settings_to_paths(directory, primary, backup, recovered_again.policy, recovered_again.profiles.view_of())
+        let saved_recovery = load_saved_settings_from_paths(primary, backup)
+        assert saved_recovery.status == 1u32 && saved_recovery.policy.block_file_writes
+        match read_saved_settings_file(backup) {
+            .Some((backup_settings, _bytes)) => assert backup_settings.global_policy.block_file_writes,
+            .None => assert false,
+        }
     }
 }
 
@@ -681,7 +702,7 @@ fn draw_overview(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.3.2-dev · snapshot-derived process activity", ui.StyleId.none())
+        v.text("build-state", "0.3.2-dev · persistent local policy settings", ui.StyleId.none())
         v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
@@ -828,7 +849,7 @@ fn draw_rules(s: State, mut v: ui.View<Msg>) {
         v.text("status", "LOCAL POLICY PREVIEW  ·  NO ENFORCEMENT", ui.StyleId.none())
         v.text("persistence-status", s.persistence_message, ui.StyleId.none())
         let rules_policy = active_policy(s)
-        v.text("description", "Change the proposed decision for the selected scope. Profiles are memory-only and reset when AppIsolation exits. No prompts or Windows controls are activated.", ui.StyleId.none())
+        v.text("description", "Change the proposed decision for the selected scope. Global settings and up to 128 profiles are saved locally. No prompts or Windows controls are activated.", ui.StyleId.none())
         if s.has_active_profile && s.active_profile_index < s.app_profiles.len() {
             v.text("edit-scope", "EDITING APPLICATION PROFILE", ui.StyleId.none())
             v.text("profile-path", s.app_profiles[s.active_profile_index].image_path, ui.StyleId.none())
@@ -840,7 +861,7 @@ fn draw_rules(s: State, mut v: ui.View<Msg>) {
         } else {
             v.text("edit-scope", "EDITING GLOBAL DEFAULTS", ui.StyleId.none())
         }
-        v.text("profile-count", "${s.app_profiles.len()} / ${APP_PROFILE_CAPACITY} application profiles in memory", ui.StyleId.none())
+        v.text("profile-count", "${s.app_profiles.len()} / ${APP_PROFILE_CAPACITY} saved application profiles", ui.StyleId.none())
         if s.profile_message != "" {
             v.text("profile-message", s.profile_message, ui.StyleId.none())
         }
@@ -903,7 +924,7 @@ fn draw_rules(s: State, mut v: ui.View<Msg>) {
             v.button("rule-toggle", if rules_policy.block_child_process_start { "Clear block" } else { "Block in preview" }, .ToggleChildProcessBlock)
         }
         v.text("network-precedence", "Network controls are mutually exclusive here: selecting Allow clears Block, and selecting Block clears Allow. The policy evaluator gives Block precedence if both flags are ever set.", ui.StyleId.none())
-        v.text("policy-scope", "A profile matches the exact executable path and SHA-256 calculated for the file currently on disk. This does not prove the bytes loaded in process memory. The signer subject is display metadata only. Profiles are session-only, capped at 128, and cleared on exit. No events are intercepted and no action is enforced.", ui.StyleId.none())
+        v.text("policy-scope", "A profile matches the exact executable path and SHA-256 calculated for the file currently on disk. This does not prove the bytes loaded in process memory. The signer subject is display metadata only. Profiles are saved locally and capped at 128. Profile deletion is not available in this build. No events are intercepted and no action is enforced.", ui.StyleId.none())
     }
 }
 fn draw_about(mut v: ui.View<Msg>) {
@@ -1021,7 +1042,7 @@ pub fn main() -> u8 {
                                 s.profile_message = "Opened the existing path + SHA-256 profile."
                                 s.active_page = Page.Rules
                             } else if s.app_profiles.len() >= APP_PROFILE_CAPACITY {
-                                s.profile_message = "Profile limit reached (128). Close and reopen AppIsolation to clear session-only profiles."
+                                s.profile_message = "Profile limit reached (128). Profile deletion is not available in this build."
                             } else {
                                 let new_index = s.app_profiles.len()
                                 s.app_profiles.push(AppPolicyProfile {

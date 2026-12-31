@@ -34,7 +34,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Global session-only Observe / Ask / Block preview for file reads, file writes, registry changes, network connections and child-process starts.
 - [x] Network allow/block precedence and mutually exclusive UI controls.
 - [x] Explainable preview outcomes, explicit reset-to-defaults and no-enforcement disclosure.
-- [x] Session-only application profiles, matched by exact executable path + on-disk SHA-256; per-profile rule assignment (maximum 128, no persistence).
+- [x] Application profiles matched by exact executable path + on-disk SHA-256; per-profile rule assignment (maximum 128).
 - [x] Persist global defaults and up to 128 application profiles in the user-local settings directory; bounded JSON, schema validation, atomic durable writes and last-known-good backup recovery.
 - [ ] Schema migration framework and explicit user-facing backup/restore controls.
 - [ ] Dry-run against collected events before any enforcement.
