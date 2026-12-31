@@ -530,7 +530,10 @@ static void test_format_utc_filetime(void) {
     memset(output, 0xA5, sizeof(output));
     const uint64_t value = ((uint64_t)0x23456789u << 32u) | 0x12345678u;
     assert(ai_format_utc_filetime(value, output) == 0u);
-    assert(event_time_text_is(output, "2026-12-31 22:10:05 UTC"));
+    ai_process_event formatted;
+    memset(&formatted, 0, sizeof(formatted));
+    memcpy(formatted.detected_at_utc, output, sizeof(output));
+    assert(event_time_is(&formatted, "2026-12-31 22:10:05 UTC"));
 
     memset(output, 0xA5, sizeof(output));
     assert(ai_format_utc_filetime(0u, output) == 1u);
