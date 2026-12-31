@@ -50,6 +50,16 @@ LIFECYCLE_OUT="${TMPDIR:-/tmp}/appisolation-source-lifecycle-tests"
   -o "$LIFECYCLE_OUT"
 "$LIFECYCLE_OUT"
 
+PIPELINE_OUT="${TMPDIR:-/tmp}/appisolation-observed-event-pipeline-tests"
+"$CC_BIN" \
+  -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+  -I"$ROOT/native" \
+  "$ROOT/native/observed_event_queue.c" \
+  "$ROOT/native/observed_event_pipeline.c" \
+  "$ROOT/tests/native/observed_event_pipeline_tests.c" \
+  -o "$PIPELINE_OUT"
+"$PIPELINE_OUT"
+
 ETW_OUT="${TMPDIR:-/tmp}/appisolation-etw-access-probe-tests"
 "$CC_BIN" \
   -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
