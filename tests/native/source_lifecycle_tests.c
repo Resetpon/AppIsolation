@@ -49,6 +49,11 @@ static void test_degraded_recovery_and_failure(void) {
     assert(lifecycle.state == AI_SOURCE_RUNNING && lifecycle.last_error == 0u);
     assert(ai_source_lifecycle_fail(&lifecycle, 87u) == AI_SOURCE_LIFECYCLE_OK);
     assert(lifecycle.state == AI_SOURCE_FAILED && lifecycle.last_error == 87u);
+    assert(ai_source_lifecycle_start(&lifecycle) == AI_SOURCE_LIFECYCLE_INVALID_TRANSITION);
+    assert(ai_source_lifecycle_begin_stop(&lifecycle) == AI_SOURCE_LIFECYCLE_OK);
+    assert(lifecycle.state == AI_SOURCE_STOPPING && lifecycle.last_error == 87u);
+    assert(ai_source_lifecycle_finish_stop(&lifecycle) == AI_SOURCE_LIFECYCLE_OK);
+    assert(lifecycle.state == AI_SOURCE_DISABLED && lifecycle.last_error == 0u);
     assert(ai_source_lifecycle_start(&lifecycle) == AI_SOURCE_LIFECYCLE_OK);
     assert(lifecycle.state == AI_SOURCE_STARTING && lifecycle.generation == 2u);
 }
