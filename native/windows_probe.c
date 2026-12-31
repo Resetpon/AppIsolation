@@ -323,7 +323,7 @@ uint32_t ai_process_diff(
         const BOOL image_name_changed = ai_process_image_name_changed(old_row, new_row);
         if (creation_time_changed || image_name_changed) {
             ai_emit_process_event(
-                old_row, AI_PROCESS_EVENT_EXITED, &detected_at,
+                old_row, AI_PROCESS_EVENT_EXITED, &detected_at, detected_qpc_value,
                 events, event_capacity, &stored_count, events_dropped
             );
             ai_emit_process_event(
