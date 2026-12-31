@@ -27,8 +27,12 @@ if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
 }
 
 Write-Host '== Run WMI process start/stop test =='
-& $exe
+$diagnosticsDir = Join-Path $root 'diagnostics'
+New-Item -ItemType Directory -Force -Path $diagnosticsDir | Out-Null
+$resultPath = Join-Path $diagnosticsDir 'wmi-process-smoke.json'
+$smokeOutput = & $exe 2>&1
 $testExitCode = $LASTEXITCODE
+$smokeOutput | Tee-Object -FilePath $resultPath -Append
 if ($testExitCode -ne 0) {
     throw ("WMI smoke test failed (exit {0}). Review the JSON result above. The test did not elevate or change system configuration." -f $testExitCode)
 }
