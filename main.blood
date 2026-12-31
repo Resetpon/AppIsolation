@@ -343,7 +343,8 @@ fn read_saved_settings_file(path: str) -> Option<(SavedSettings, Vec<u8>)> needs
         let original = std.bytes.Bytes.into_vec(move bytes)
         .Some((saved, original))
     } catch {
-        _ => .None,
+        std.sys.IoError { .. } => .None,
+        std.json.Bad { .. } => .None,
     }
 }
 
@@ -359,7 +360,7 @@ fn default_settings_load(status: u32, message: str) -> PersistedSettingsLoad {
 /// Prefer the main file. If it is absent or invalid, load the last known-good backup.
 /// Neither source is modified during recovery.
 fn load_saved_settings_from_paths(primary_path: str, backup_path: str) -> PersistedSettingsLoad needs { std.sys.Fs } {
-    let primary_exists = try { std.sys.Fs.exists(primary_path)? } catch { _ => true }
+    let primary_exists = try { std.sys.Fs.exists(primary_path)? } catch { std.sys.IoError { .. } => true }
     let backup_exists = try { std.sys.Fs.exists(backup_path)? } catch { _ => true }
     match read_saved_settings_file(primary_path) {
         .Some((saved, _original)) => {
@@ -421,7 +422,7 @@ fn save_settings_to_paths(
         std.sys.Fs.make_dir_all(directory)?
         true
     } catch {
-        _ => false,
+        std.sys.IoError { .. } => false,
     }
     if !directory_ready { return false }
 
