@@ -34,9 +34,6 @@ function Wait-ForMatchingProcessEvent {
     $lastError = $null
 
     while ([DateTime]::UtcNow -lt $deadline) {
-        $remaining = [Math]::Max(1, [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds)
-        $Watcher.Options.Timeout = [TimeSpan]::FromMilliseconds($remaining)
-
         try {
             $eventObject = $Watcher.WaitForNextEvent()
         }
@@ -94,6 +91,8 @@ try {
 
     $startWatcher = [System.Management.ManagementEventWatcher]::new($scope, $startQuery)
     $stopWatcher = [System.Management.ManagementEventWatcher]::new($scope, $stopQuery)
+    $startWatcher.Options.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
+    $stopWatcher.Options.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
 
     # Start both subscriptions before creating the test process.
     $startWatcher.Start()
