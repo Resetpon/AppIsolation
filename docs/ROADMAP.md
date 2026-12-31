@@ -31,7 +31,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 
 ## 0.3.x — Rules and user decisions
 
-- [x] Global session-only Observe / Ask / Block preview for file reads, file writes, registry changes, network connections and child-process starts.
+- [x] Global Observe / Ask / Block preview for file reads, file writes, registry changes, network connections and child-process starts; preview decisions are not enforced.
 - [x] Network allow/block precedence and mutually exclusive UI controls.
 - [x] Explainable preview outcomes, explicit reset-to-defaults and no-enforcement disclosure.
 - [x] Application profiles matched by exact executable path + on-disk SHA-256; per-profile rule assignment (maximum 128).
