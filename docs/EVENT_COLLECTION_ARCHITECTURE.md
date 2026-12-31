@@ -226,12 +226,16 @@ Portable tests validate the native queue and validator logic, but they do not pr
 
 1. [x] Add normalized event types and pure payload validation.
 2. [x] Add a bounded native SPSC queue with per-source sequence/loss counters and portable tests.
-3. [x] Add a conservative pure-C process snapshot correlation helper and PID-reuse regression tests.
-4. [x] Add a bounded native batch-dequeue ABI with partial-batch and retry semantics.\n5. Add the Blood FFI wrapper and bounded batch transfer into application state.
-4. Add the process ETW adapter behind an explicit opt-in setting; compare it against snapshot reconciliation.
-5. Add per-source diagnostics and a bounded Activity timeline.
-6. Prototype file and registry ETW adapters separately, each with its own coverage statement and tests.
-7. Connect only validated normalized records to policy dry-run.
-8. Consider persistent event history only after rotation, corruption recovery, privacy controls and disk-budget tests exist.
+3. [x] Add conservative process-instance correlation against a bounded snapshot, including PID-reuse rejection and explicit best-effort attribution.
+4. [x] Add a bounded native batch-dequeue ABI with partial-batch and retry semantics.
+5. [x] Document ETW permission boundaries and the WMI alternative for standard-user investigation.
+6. [x] Add a read-only token-membership probe for ETW session eligibility; it does not change privileges or start a session.
+7. [ ] Verify WMI process start/stop notifications under a standard Windows 11 user account.
+8. [ ] Add normalized-event batch transfer into Blood.
+9. [ ] Add an opt-in ETW process lifecycle adapter only for tokens already authorized to control the selected session.
+10. [ ] Add per-source diagnostics and a bounded Activity timeline.
+11. [ ] Prototype file and registry sources separately, with explicit coverage and privilege limitations.
+12. [ ] Connect only validated normalized records to policy dry-run.
+13. [ ] Consider persistent event history only after rotation, corruption recovery, privacy controls and disk-budget tests exist.
 
-The current release remains read-only and snapshot-based until these steps are integrated and validated.
+The current release remains read-only and snapshot-based. The queue, batch ABI, correlation helper and token-membership probe are native foundations; they do not collect operating-system events or change application behavior. None is used as a security boundary until a real provider is implemented and validated on Windows 11.
