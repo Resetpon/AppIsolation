@@ -5,7 +5,7 @@
 - Add a dedicated COM MTA worker subscribing to `Win32_ProcessStartTrace` and `Win32_ProcessStopTrace` via semisynchronous WQL queries and finite 50-ms `Next` waits.
 - Add a separate `PROCESS_WMI` source/session and bounded SPSC queue; validate queue identity before starting the worker.
 - Normalize provider `TIME_CREATED`, PID, optional parent PID and stop exit status into best-effort process events. Do not treat provider event time as process creation time; do not collect ProcessName or CommandLine.
-- Track event count, malformed records, queue drops, queue status, Win32 errors and HRESULT. Queue-full/malformed records degrade the source rather than blocking the worker.
+- Track event count, malformed records, queue drops, queue status, Win32 errors and HRESULT. Queue-full/malformed records degrade the source rather than blocking the worker; the next accepted record is marked with `AI_EVENT_FLAG_SOURCE_LOSS`, and out-of-order provider times with `AI_EVENT_FLAG_LATE`.
 - Add explicit Activity Start/Stop, source state/counters, a separate WMI event timeline and final queue drain after the COM worker is joined.
 - Add portable WMI normalizer tests and compile the worker in the Windows target.
 - Add a native child-process smoke harness plus a non-elevated PowerShell runner; CI compiles the harness but does not execute a real WMI subscription. Non-elevated Windows 11 permissions, event completeness, loss under churn and runtime shutdown remain unverified.
