@@ -34,15 +34,20 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Document normalized event contract, source lifecycle, process-instance correlation, bounded ingestion, loss reporting, privacy limits and staged rollout.
 - [x] Add a versioned, pointer-free native event header and typed validation for process, file, registry and network event payloads.
 - [x] Add a caller-allocated SPSC ring queue bounded by 4,096 records and 8 MiB, with per-source/session sequence checks and drop/high-water counters.
-- [x] Add portable C tests for event validation, UTF-16 path handling, network payloads, byte/count bounds, wraparound and retry after a too-small pop buffer.\n- [x] Add native batch dequeue with ordered payload concatenation and retry-safe partial batches.\n- [x] Add an Ubuntu pthread SPSC stress test covering 200,000 records and concurrent metrics reads.
-- [x] Add conservative process-instance correlation against a bounded snapshot, including PID-reuse rejection and explicit best-effort attribution.
-- [x] Add a bounded native batch-dequeue ABI with ordered payload concatenation and retry-safe partial batches.\n- [ ] Add normalized-event batch transfer into Blood.
-- [ ] Add opt-in ETW process lifecycle adapter and snapshot reconciliation.
-- [ ] Add independent file and registry ETW prototypes with explicit coverage limitations.
+- [x] Add portable C tests for event validation, UTF-16 path handling, network payloads, byte/count bounds, wraparound and retry after a too-small pop buffer.
+- [x] Add native batch dequeue with ordered payload concatenation and retry-safe partial batches.
+- [x] Add an Ubuntu pthread SPSC stress test covering 200,000 records and concurrent metrics reads.
+- [x] Add conservative process-instance correlation against a bounded snapshot, including PID-reuse rejection, event-header validation and explicit best-effort attribution.
+- [x] Document ETW session permissions, the NT Kernel Logger restriction and a WMI alternative for non-elevated users.
+- [ ] Implement source privilege diagnostics without elevation or local group/policy changes.
+- [ ] Verify WMI process start/stop notifications under a standard Windows 11 user account.
+- [ ] Add normalized-event batch transfer into Blood.
+- [ ] Add opt-in ETW process lifecycle adapter only for already-authorized tokens, with snapshot reconciliation.
+- [ ] Add independent file and registry sources with explicit coverage and privilege limitations.
 - [ ] Add per-source lifecycle diagnostics and bounded Activity timeline.
 - [ ] Connect validated observations to policy dry-run only.
 
-The native queue and single-snapshot correlation helper are tested low-level prototypes only. Neither is linked into the Blood UI, there are no ETW source adapters, and current application monitoring is unchanged. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md).
+The native queue, batch ABI and single-snapshot correlation helper are tested low-level prototypes only. They are compiled into the Windows target but are not called by the Blood UI. There are no ETW/WMI source adapters, and current application monitoring is unchanged. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md) and [PROCESS_ETW_SOURCE_RESEARCH.md](PROCESS_ETW_SOURCE_RESEARCH.md).
 
 ## 0.3.x — Rules and user decisions
 
