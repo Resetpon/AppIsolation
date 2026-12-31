@@ -42,7 +42,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [ ] Add per-source lifecycle diagnostics and bounded Activity timeline.
 - [ ] Connect validated observations to policy dry-run only.
 
-The native queue is a tested low-level prototype only. It is not linked into the Blood UI, has no ETW source adapters and does not change current application monitoring. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md).
+The native queue and single-snapshot correlation helper are tested low-level prototypes only. Neither is linked into the Blood UI, there are no ETW source adapters, and current application monitoring is unchanged. See [EVENT_COLLECTION_ARCHITECTURE.md](EVENT_COLLECTION_ARCHITECTURE.md).
 
 ## 0.3.x — Rules and user decisions
 
