@@ -128,7 +128,7 @@ static void test_membership_check_failure_clears_partial_results(void) {
 
 static void test_invalid_arguments(void) {
     reset_test_state();
-    uint32_t a=9u,p=9u,s=9u,l=9u,n=9u,c=9u,k=9u,e=9u;
+    uint32_t p=9u,s=9u,l=9u,n=9u,c=9u,k=9u,e=9u;
     assert(ai_etw_access_probe(NULL,&p,&s,&l,&n,&c,&k,&e)==AI_ETW_PROBE_INVALID_ARGUMENT);
     assert(p==0u && s==0u && l==0u && n==0u && c==0u && k==0u && e==0u);
 }
