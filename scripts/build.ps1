@@ -19,6 +19,9 @@ blood pkg lock
 Write-Host '== PowerShell syntax tests ==' 
 & (Join-Path $PSScriptRoot 'test-powershell.ps1')
 
+Write-Host '== Compile WMI source smoke test ==' 
+& (Join-Path $PSScriptRoot 'build-wmi-process-source-smoke.ps1')
+
 Write-Host '== Portable native bridge tests ==' 
 if ((Get-Command bash -ErrorAction SilentlyContinue) -and (Get-Command cc -ErrorAction SilentlyContinue)) {
     bash ./scripts/test-native.sh
