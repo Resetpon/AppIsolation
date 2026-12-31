@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "observed_event_queue.h"
+#include "observed_event_pipeline.h"
 
 #include <pthread.h>
 #include <sched.h>
@@ -15,7 +15,7 @@
 #define TEST_UTC 133801234560000000ULL
 
 typedef struct stress_context {
-    ai_event_queue *queue;
+    uint64_t handle;
     atomic_bool failed;
 } stress_context;
 
@@ -42,8 +42,8 @@ static void *producer_main(void *opaque) {
     for (uint64_t sequence = 1u; sequence <= STRESS_EVENTS; ++sequence) {
         const ai_observed_event event = make_event(sequence);
         for (;;) {
-            const ai_event_queue_status status = ai_event_queue_push(
-                context->queue, &event, NULL, 0u
+            const ai_event_queue_status status = ai_event_pipeline_push(
+                context->handle, &event, NULL, 0u
             );
             if (status == AI_EVENT_QUEUE_OK) break;
             if (status != AI_EVENT_QUEUE_FULL) {
@@ -63,8 +63,10 @@ static void *consumer_main(void *opaque) {
         ai_observed_event event;
         size_t payload_length = 0u;
         for (;;) {
-            const ai_event_queue_status status = ai_event_queue_pop(
-                context->queue, &event, NULL, 0u, &payload_length
+            size_t event_count = 0u;
+            size_t payload_bytes = 0u;
+            const ai_event_queue_status status = ai_event_pipeline_pop_batch(
+                context->handle, &event, 1u, NULL, 0u, &event_count, &payload_bytes
             );
             if (status == AI_EVENT_QUEUE_OK) break;
             if (status != AI_EVENT_QUEUE_EMPTY) {
@@ -73,7 +75,10 @@ static void *consumer_main(void *opaque) {
             }
             if (atomic_load_explicit(&context->failed, memory_order_acquire)) return NULL;
             ai_event_queue_metrics metrics;
-            ai_event_queue_get_metrics(context->queue, &metrics);
+            if (ai_event_pipeline_get_metrics(context->handle, &metrics) != AI_EVENT_PIPELINE_OK) {
+                atomic_store_explicit(&context->failed, true, memory_order_release);
+                return NULL;
+            }
             if (metrics.queued_records > QUEUE_RECORDS
                 || metrics.queued_bytes > QUEUE_RECORDS * sizeof(ai_observed_event)) {
                 atomic_store_explicit(&context->failed, true, memory_order_release);
@@ -92,43 +97,58 @@ static void *consumer_main(void *opaque) {
 }
 
 int main(void) {
-    ai_event_queue queue;
-    ai_event_queue_slot slots[QUEUE_RECORDS];
-    uint8_t storage[QUEUE_RECORDS * sizeof(ai_observed_event)];
-    const ai_event_queue_status init_status = ai_event_queue_init(
-        &queue, slots, QUEUE_RECORDS, storage, sizeof(storage),
-        AI_EVENT_SOURCE_PROCESS_ETW, TEST_SESSION
+    uint32_t create_status = 0u;
+    const uint64_t handle = ai_event_pipeline_create(
+        AI_EVENT_SOURCE_PROCESS_ETW,
+        TEST_SESSION,
+        QUEUE_RECORDS,
+        QUEUE_RECORDS * (uint32_t)sizeof(ai_observed_event),
+        &create_status
     );
-    if (init_status != AI_EVENT_QUEUE_OK) {
-        fprintf(stderr, "queue init failed: %u\n", (unsigned)init_status);
+    if (handle == 0u || create_status != AI_EVENT_PIPELINE_OK) {
+        fprintf(stderr, "pipeline create failed: %u\\n", (unsigned)create_status);
         return 1;
     }
 
-    stress_context context = { .queue = &queue };
+    stress_context context = { .handle = handle };
     atomic_init(&context.failed, false);
     pthread_t producer;
     pthread_t consumer;
-    if (pthread_create(&producer, NULL, producer_main, &context) != 0) return 2;
+    if (pthread_create(&producer, NULL, producer_main, &context) != 0) {
+        (void)ai_event_pipeline_destroy(handle);
+        return 2;
+    }
     if (pthread_create(&consumer, NULL, consumer_main, &context) != 0) {
         atomic_store_explicit(&context.failed, true, memory_order_release);
         (void)pthread_join(producer, NULL);
+        (void)ai_event_pipeline_destroy(handle);
         return 3;
     }
     (void)pthread_join(producer, NULL);
     (void)pthread_join(consumer, NULL);
 
     if (atomic_load_explicit(&context.failed, memory_order_acquire)) {
-        fputs("SPSC stress test failed.\n", stderr);
+        (void)ai_event_pipeline_destroy(handle);
+        fputs("SPSC bridge stress test failed.\\n", stderr);
         return 4;
     }
     ai_event_queue_metrics metrics;
-    ai_event_queue_get_metrics(&queue, &metrics);
-    if (metrics.queued_records != 0u || metrics.queued_bytes != 0u
-        || metrics.high_water_records > QUEUE_RECORDS
-        || metrics.high_water_bytes > sizeof(storage)) {
-        fputs("SPSC final metrics are inconsistent.\n", stderr);
+    if (ai_event_pipeline_get_metrics(handle, &metrics) != AI_EVENT_PIPELINE_OK) {
+        (void)ai_event_pipeline_destroy(handle);
+        fputs("SPSC bridge metrics lookup failed.\\n", stderr);
         return 5;
     }
-    puts("Observed-event SPSC concurrency stress passed (200000 records).");
+    if (metrics.queued_records != 0u || metrics.queued_bytes != 0u
+        || metrics.high_water_records > QUEUE_RECORDS
+        || metrics.high_water_bytes > QUEUE_RECORDS * sizeof(ai_observed_event)) {
+        (void)ai_event_pipeline_destroy(handle);
+        fputs("SPSC bridge final metrics are inconsistent.\\n", stderr);
+        return 6;
+    }
+    if (ai_event_pipeline_destroy(handle) != AI_EVENT_PIPELINE_OK) {
+        fputs("SPSC bridge teardown failed.\\n", stderr);
+        return 7;
+    }
+    puts("Opaque event-pipeline SPSC stress passed (200000 records).");
     return 0;
 }
