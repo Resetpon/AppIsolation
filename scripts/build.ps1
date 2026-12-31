@@ -3,6 +3,25 @@ Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+function Refresh-ToolchainPath {
+    # setup-windows.ps1 may have updated only its own process PATH. Rebuild the
+    # current PATH from persistent machine/user entries and the standard LLVM
+    # location before resolving tools in a separately opened PowerShell session.
+    $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $extraPaths = @((Join-Path $env:ProgramFiles 'LLVM\bin'))
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $ordered = [System.Collections.Generic.List[string]]::new()
+    foreach ($entry in @($env:Path -split ';') + @($machinePath -split ';') + @($userPath -split ';') + $extraPaths) {
+        if ([string]::IsNullOrWhiteSpace($entry)) { continue }
+        $candidate = $entry.Trim()
+        if ($seen.Add($candidate)) { $ordered.Add($candidate) }
+    }
+    $env:Path = $ordered -join ';'
+}
+
+Refresh-ToolchainPath
+
 function Invoke-CheckedNative {
     param(
         [Parameter(Mandatory)][string]$Program,
