@@ -69,6 +69,8 @@ struct ProcessEvent {
     creation_time_100ns: u64,
     image_name: [u16; 260],
     detected_at_utc: [u16; 25],
+    detected_at_utc_100ns: u64,
+    detected_qpc: u64,
 }
 
 struct ProcessEventBatch {
@@ -77,8 +79,18 @@ struct ProcessEventBatch {
     dropped: u32 = 0u32,
     failed: bool = false,
 }
+struct NormalizedProcessEventBatch {
+    rows: Vec<ObservedEvent> = [],
+    stored: u64 = 0u64,
+    status: u32 = 0u32,
+    failed: bool = false,
+}
 struct ProcessEventHistory {
     rows: Vec<ProcessEvent> = [],
+    pruned: u64 = 0u64,
+}
+struct NormalizedEventHistory {
+    rows: Vec<ObservedEvent> = [],
     pruned: u64 = 0u64,
 }
 
@@ -146,6 +158,9 @@ const PROCESS_ROW_CAPACITY: u64 = 512u64
 const PROCESS_PATH_CAPACITY: u64 = 2048u64
 const PROCESS_EVENT_CAPACITY: u64 = 1024u64
 const PROCESS_EVENT_HISTORY_CAPACITY: u64 = 512u64
+const OBSERVED_EVENT_QUEUE_RECORD_CAPACITY: u32 = 1024u32
+const OBSERVED_EVENT_QUEUE_STORAGE_CAPACITY: u32 = 90112u32
+const OBSERVED_EVENT_TRANSFER_BATCH_CAPACITY: u64 = 256u64
 const QUERY_FAILED: u32 = 4294967295u32
 
 extern service EventPipeline {
@@ -183,6 +198,13 @@ struct State {
     events: Vec<ProcessEvent> = [],
     event_total: u64 = 0u64,
     event_history_pruned: u64 = 0u64,
+    normalized_events: Vec<ObservedEvent> = [],
+    normalized_event_total: u64 = 0u64,
+    normalized_event_history_pruned: u64 = 0u64,
+    normalized_pipeline_sessions: u64 = 0u64,
+    normalized_pipeline_batches: u64 = 0u64,
+    normalized_pipeline_failures: u64 = 0u64,
+    normalized_pipeline_last_status: u32 = 0u32,
     compared_snapshots: u64 = 0u64,
     has_snapshot: bool = false,
     refresh_failed: bool = false,
@@ -477,6 +499,134 @@ fn blank_process_event() -> ProcessEvent {
         creation_time_100ns: 0u64,
         image_name: [0u16; 260],
         detected_at_utc: [0u16; 25],
+        detected_at_utc_100ns: 0u64,
+        detected_qpc: 0u64,
+    }
+}
+
+fn blank_observed_event() -> ObservedEvent {
+    ObservedEvent {
+        schema_version: 0u16,
+        kind: 0u16,
+        source: 0u32,
+        source_session_id: 0u64,
+        source_event_id: 0u64,
+        source_sequence: 0u64,
+        observed_utc_100ns: 0u64,
+        observed_qpc: 0u64,
+        pid: 0u32,
+        parent_pid: 0u32,
+        process_creation_time_100ns: 0u64,
+        attribution: 0u32,
+        flags: 0u32,
+        payload_type: 0u32,
+        payload_length: 0u32,
+        operation_status: 0i32,
+        reserved: 0u32,
+    }
+}
+
+fn normalize_process_event(event: ProcessEvent, session_id: u64, sequence: u64) -> ObservedEvent {
+    let attribution = if event.pid == 0u32 {
+        0u32
+    } else if event.identity_status == 1u32 && event.creation_time_100ns != 0u64 {
+        2u32
+    } else {
+        1u32
+    }
+    ObservedEvent {
+        schema_version: 1u16,
+        kind: if event.kind == 1u32 { 1u16 } else { 2u16 },
+        source: 5u32,
+        source_session_id: session_id,
+        source_event_id: sequence,
+        source_sequence: sequence,
+        observed_utc_100ns: event.detected_at_utc_100ns,
+        observed_qpc: event.detected_qpc,
+        pid: event.pid,
+        parent_pid: event.parent_pid,
+        process_creation_time_100ns: event.creation_time_100ns,
+        attribution,
+        flags: 0u32,
+        payload_type: 0u32,
+        payload_length: 0u32,
+        operation_status: 0i32,
+        reserved: 0u32,
+    }
+}
+
+fn transfer_process_events_to_native_pipeline(
+    events: [ProcessEvent],
+    event_count: u64,
+    session_id: u64,
+) -> NormalizedProcessEventBatch needs { EventPipeline } {
+    if event_count == 0u64 {
+        return NormalizedProcessEventBatch { rows: [], stored: 0u64, status: 0u32, failed: false }
+    }
+    let create_status: u32 = 0u32
+    let handle = EventPipeline.create(
+        5u32,
+        session_id,
+        OBSERVED_EVENT_QUEUE_RECORD_CAPACITY,
+        OBSERVED_EVENT_QUEUE_STORAGE_CAPACITY,
+        mut create_status,
+    )
+    if handle == 0u64 {
+        return NormalizedProcessEventBatch { status: create_status, failed: true }
+    }
+
+    let empty_payload: Vec<u8> = Vec.new()
+    for i in 0u64..event_count {
+        let normalized = normalize_process_event(events[i], session_id, i + 1u64)
+        let push_status = EventPipeline.push(handle, [normalized], empty_payload.view_of(), 0u64)
+        if push_status != 0u32 {
+            let _destroy_status = EventPipeline.destroy(handle)
+            return NormalizedProcessEventBatch { status: push_status, failed: true }
+        }
+    }
+
+    let output: Vec<ObservedEvent> = Vec.with_capacity(event_count)
+    let batch_rows: Vec<ObservedEvent> = Vec.with_capacity(OBSERVED_EVENT_TRANSFER_BATCH_CAPACITY)
+    for _i in 0u64..OBSERVED_EVENT_TRANSFER_BATCH_CAPACITY {
+        batch_rows.push(blank_observed_event())
+    }
+    let payload_storage: Vec<u8> = Vec.new()
+    let drained: u64 = 0u64
+    while drained < event_count {
+        let capacity = std.num.min(
+            OBSERVED_EVENT_TRANSFER_BATCH_CAPACITY,
+            event_count - drained,
+        )
+        let received: u64 = 0u64
+        let payload_bytes: u64 = 0u64
+        let pop_status = EventPipeline.pop_batch(
+            handle,
+            mut batch_rows,
+            capacity,
+            mut payload_storage,
+            0u64,
+            mut received,
+            mut payload_bytes,
+        )
+        if pop_status != 0u32 || received == 0u64 || received != capacity || payload_bytes != 0u64 {
+            let _destroy_status = EventPipeline.destroy(handle)
+            return NormalizedProcessEventBatch { status: if pop_status != 0u32 { pop_status } else { 7u32 }, failed: true }
+        }
+        for j in 0u64..received {
+            output.push(batch_rows[j])
+        }
+        drained += received
+    }
+
+    let destroy_status = EventPipeline.destroy(handle)
+    if destroy_status != 0u32 {
+        return NormalizedProcessEventBatch { status: destroy_status, failed: true }
+    }
+    NormalizedProcessEventBatch {
+        rows: move output,
+        stored: drained,
+        status: 0u32,
+        failed: false,
     }
 }
 
@@ -507,6 +657,30 @@ fn collect_process_event_batch(
         stored: count.to_u64(),
         dropped,
         failed: false,
+    }
+}
+
+fn append_normalized_event_history(
+    history: [ObservedEvent],
+    incoming: [ObservedEvent],
+    incoming_count: u64,
+) -> NormalizedEventHistory {
+    let history_count = history.len()
+    let total_count = history_count + incoming_count
+    let retained_count = std.num.min(total_count, PROCESS_EVENT_HISTORY_CAPACITY)
+    let skip_count = total_count - retained_count
+    let rows: Vec<ObservedEvent> = Vec.with_capacity(PROCESS_EVENT_HISTORY_CAPACITY)
+    for index in 0u64..retained_count {
+        let source_index = skip_count + index
+        if source_index < history_count {
+            rows.push(history[source_index])
+        } else {
+            rows.push(incoming[source_index - history_count])
+        }
+    }
+    NormalizedEventHistory {
+        rows: move rows,
+        pruned: skip_count,
     }
 }
 
@@ -889,7 +1063,7 @@ fn draw_source_coverage(s: State, mut v: ui.View<Msg>) {
         v.text("source-coverage-title", "OBSERVATION SOURCE COVERAGE", ui.StyleId.none())
         v.row("source-process-snapshot", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "Process snapshots", ui.StyleId.none())
-            v.text("source-state", if s.inventory.failed { "Unavailable" } else if s.has_snapshot { "Available · manual refresh" } else { "Not sampled" }, ui.StyleId.none())
+            v.text("source-state", if s.inventory.failed { "Unavailable" } else if s.has_snapshot { "Available · manual refresh · normalized batch bridge active" } else { "Not sampled" }, ui.StyleId.none())
         }
         v.row("source-process-etw", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "Process ETW", ui.StyleId.none())
@@ -919,6 +1093,10 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         v.text("description", "Starts and exits are inferred by comparing successful manual process snapshots. Processes that start and exit between refreshes are not observed.", ui.StyleId.none())
         draw_source_coverage(s, mut v)
         v.text("activity-count", "${s.events.len()} retained · ${s.event_total} detected · ${s.event_history_pruned} older entries pruned", ui.StyleId.none())
+        v.text("normalized-pipeline", "${s.normalized_events.len()} normalized events retained · ${s.normalized_event_total} transferred · ${s.normalized_pipeline_batches} batches · ${s.normalized_pipeline_failures} bridge failures", ui.StyleId.none())
+        if s.normalized_pipeline_last_status != 0u32 {
+            v.text("normalized-pipeline-error", "Native event-pipeline transfer status: ${s.normalized_pipeline_last_status}. Snapshot Activity remains available.", ui.StyleId.none())
+        }
         if s.refresh_failed { v.text("refresh-error", "The latest refresh was not accepted; the previous comparison baseline was retained.", ui.StyleId.none()) }
         if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
         if s.events.len() == 0u64 {
@@ -1132,6 +1310,29 @@ pub fn main() -> u8 {
                                 s.event_capture_failed = true
                                 s.refresh_failed = true
                             } else {
+                                let session_id = s.normalized_pipeline_sessions + 1u64
+                                s.normalized_pipeline_sessions = session_id
+                                let normalized = transfer_process_events_to_native_pipeline(
+                                    batch.rows.view_of(),
+                                    batch.stored,
+                                    session_id,
+                                )
+                                if normalized.failed {
+                                    s.normalized_pipeline_failures = s.normalized_pipeline_failures + 1u64
+                                    s.normalized_pipeline_last_status = normalized.status
+                                } else {
+                                    let normalized_history = append_normalized_event_history(
+                                        s.normalized_events.view_of(),
+                                        normalized.rows.view_of(),
+                                        normalized.stored,
+                                    )
+                                    s.normalized_events = move normalized_history.rows
+                                    s.normalized_event_history_pruned =
+                                        s.normalized_event_history_pruned + normalized_history.pruned
+                                    s.normalized_event_total = s.normalized_event_total + normalized.stored
+                                    s.normalized_pipeline_batches = s.normalized_pipeline_batches + 1u64
+                                    s.normalized_pipeline_last_status = 0u32
+                                }
                                 let history = append_process_event_history(
                                     s.events.view_of(),
                                     batch.rows.view_of(),
