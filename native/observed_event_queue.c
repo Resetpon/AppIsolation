@@ -299,10 +299,12 @@ void ai_event_queue_get_metrics(const ai_event_queue *queue, ai_event_queue_metr
     memset(metrics_out, 0, sizeof(*metrics_out));
     if (queue == NULL || queue->initialized != 1u) return;
 
-    const uint64_t write_sequence = atomic_load_explicit(&queue->write_sequence, memory_order_acquire);
+    /* Read consumer cursors first so a concurrent pop cannot make the sampled
+     * producer cursor appear older and cause an unsigned occupancy underflow. */
     const uint64_t read_sequence = atomic_load_explicit(&queue->read_sequence, memory_order_acquire);
-    const uint64_t write_bytes = atomic_load_explicit(&queue->write_bytes, memory_order_acquire);
+    const uint64_t write_sequence = atomic_load_explicit(&queue->write_sequence, memory_order_acquire);
     const uint64_t read_bytes = atomic_load_explicit(&queue->read_bytes, memory_order_acquire);
+    const uint64_t write_bytes = atomic_load_explicit(&queue->write_bytes, memory_order_acquire);
     metrics_out->queued_records = write_sequence - read_sequence;
     metrics_out->queued_bytes = write_bytes - read_bytes;
     metrics_out->dropped_records = atomic_load_explicit(&queue->dropped_count, memory_order_relaxed);
