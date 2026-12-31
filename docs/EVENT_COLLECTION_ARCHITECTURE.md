@@ -13,7 +13,7 @@ The 0.3.2-dev application currently:
 - Keeps at most 512 process rows and 512 process-history records in the UI state.
 - Evaluates policy previews without intercepting or enforcing operations.
 
-The current `ProcessEvent` structure is process-specific. It must not silently become a generic file/registry/network event structure by adding ambiguous fields. A separate normalized observation model is required.
+The current `ProcessEvent` structure remains process-specific for UI display and retains executable basename plus formatted detection time. A separate normalized observation model is used for queue transfer; the two representations are kept distinct.
 
 The native layer defines a versioned pointer-free event header, typed payload variants and a caller-allocated SPSC byte-ring queue. A C-owned opaque-handle bridge contains all queue allocations and C11 atomics behind a 64-bit token. Blood now normalizes the existing manual process-snapshot deltas into `PROCESS_SNAPSHOT` records, pushes them through this bridge, drains them in batches of at most 256 and retains a separate bounded normalized-event history. The original process-specific history remains available for display names and refresh-detection times. Numeric UTC FILETIME and QPC timestamps are captured by the native snapshot comparator. A separate pure-C correlation helper is not yet called by the UI. A controller-thread-owned source lifecycle state machine validates Disabled / Starting / Running / Degraded / Stopping / Failed transitions and restart generations; a failed source must pass through stop/cleanup before restart. No ETW/WMI event provider is connected. Activity continues to label manual snapshot coverage separately from unavailable provider sources.
 
@@ -71,9 +71,9 @@ The native prototype defines schema version 1 with a fixed-width, pointer-free h
 | Field | Meaning |
 |---|---|
 | schema_version | Version of the normalized record contract |
-| source | Process ETW, file ETW, registry ETW or network source |
+| source | Process ETW, file ETW, registry ETW, network or manual Process Snapshot source |
 | source_session_id | Adapter-session identity; a restart creates a new session ID |
-| source_event_id | Provider event identifier, or zero when unavailable |
+| source_event_id | Provider event identifier, or zero when unavailable (manual snapshot deltas use zero) |
 | source_sequence | Strictly increasing ingestion sequence within one source session |
 | observed_utc_100ns | UTC wall-clock value for display |
 | observed_qpc | Monotonic performance-counter value for ordering/duration |
