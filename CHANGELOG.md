@@ -4,7 +4,7 @@
 
 - Add a pure-C process-event correlation helper that requires exact PID + creation FILETIME equality for verified attribution.
 - Reject conflicting creation times as PID reuse, mark PID-only or incomplete-identity matches best-effort, and refuse duplicate-PID ambiguity.
-- Add portable regression tests for exact matches, PID reuse, missing identity, missing/zero PID, duplicate PID and invalid arguments.
+- Add portable regression tests for exact matches, PID reuse, missing identity, missing/zero PID, duplicate PID and invalid arguments.\n- Add a bounded batch-dequeue ABI that returns ordered event headers and concatenated payloads, preserving the first non-fitting event for retry.\n- Test batch ordering, event-capacity limits, payload concatenation, partial results and retry behavior.
 - Keep correlation separate from the Blood application until bounded event transfer and lifecycle handling are implemented.
 
 ## Bounded event queue foundation
