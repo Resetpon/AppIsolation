@@ -1,6 +1,6 @@
 # Event collection architecture
 
-Status: design specification plus an isolated portable C queue primitive. The native queue and validator are implemented and tested, but no event collector, Blood integration or live event pipeline is implemented.
+Status: design specification, portable C queue/bridge and Blood batch transfer for manual process-snapshot deltas. No ETW/WMI provider collector or real-time operating-system event source is implemented.
 
 ## 1. Current baseline
 
@@ -15,7 +15,7 @@ The 0.3.2-dev application currently:
 
 The current `ProcessEvent` structure is process-specific. It must not silently become a generic file/registry/network event structure by adding ambiguous fields. A separate normalized observation model is required.
 
-A standalone native prototype now defines a versioned pointer-free event header, typed payload variants and a caller-allocated SPSC byte-ring queue. A separate pure-C correlation helper compares normalized event PID/creation-time identity with a bounded process snapshot. A controller-thread-owned source lifecycle state machine validates Disabled / Starting / Running / Degraded / Stopping / Failed transitions and restart generations. A failed source cannot restart directly: its owner must complete stop/cleanup and return it to Disabled first. The helper does not own provider handles or create worker threads. These native modules are exercised by portable C tests and included in the Windows target so CI compiles them. The Blood application does not call the native queue/correlation/lifecycle APIs yet, and no Windows event provider is connected. Activity now labels current manual snapshot coverage separately from ETW/WMI/file/registry sources that are not yet connected.
+The native layer defines a versioned pointer-free event header, typed payload variants and a caller-allocated SPSC byte-ring queue. A C-owned opaque-handle bridge contains all queue allocations and C11 atomics behind a 64-bit token. Blood now normalizes the existing manual process-snapshot deltas into `PROCESS_SNAPSHOT` records, pushes them through this bridge, drains them in batches of at most 256 and retains a separate bounded normalized-event history. The original process-specific history remains available for display names and refresh-detection times. Numeric UTC FILETIME and QPC timestamps are captured by the native snapshot comparator. A separate pure-C correlation helper is not yet called by the UI. A controller-thread-owned source lifecycle state machine validates Disabled / Starting / Running / Degraded / Stopping / Failed transitions and restart generations; a failed source must pass through stop/cleanup before restart. No ETW/WMI event provider is connected. Activity continues to label manual snapshot coverage separately from unavailable provider sources.
 
 ## 2. Goals and non-goals
 
@@ -58,7 +58,7 @@ Queue memory is allocated by the caller before collection starts. Push/pop perfo
 
 The prototype is bounded by both record count and retained bytes: maximum 4,096 records, maximum 8 MiB, and maximum 64 KiB payload per event. When full, the producer drops the newest event, increments the drop counter and continues. It exposes approximate current occupancy, high-water marks, invalid-record count and duplicate/regressed source-sequence count. Concurrent occupancy samples are clamped to configured capacity because producer and consumer cursors are read independently; high-water counters are tracked separately. The source sequence must increase strictly within a single source-session ID. Provider-reported lost-buffer counts and source lifecycle failures must be added by the future adapters; queue-level drop counts do not account for provider loss before ingestion.
 
-The queue now exposes a bounded native batch-dequeue ABI: event headers are returned in order and variable payloads are concatenated into a caller-owned buffer. If the next payload does not fit, already returned records are reported as consumed and the first non-fitting record remains queued for retry. A separate opaque-handle bridge now owns queue/context allocations inside C and exposes create, push, batch-pop, metrics and destroy operations without exposing C11 atomic or pointer-containing structs to Blood. It caps active contexts at four, rejects stale tokens, requires lock-free handle-registry atomics and requires callers to stop/join both sides before destroy. Blood now has matching `@repr(C)` event/metrics layouts and FFI declarations, but it does not call the bridge yet; it is not connected to Activity and does not collect ETW or other operating-system events.
+The queue exposes a bounded native batch-dequeue ABI: event headers are returned in order and variable payloads are concatenated into a caller-owned buffer. If the next payload does not fit, earlier returned records are consumed and the first non-fitting record remains queued for retry. The opaque-handle bridge owns queue/context allocations inside C and exposes create, push, batch-pop, metrics and destroy operations without exposing C11 atomic or pointer-containing structs to Blood. It caps active contexts at four, rejects stale tokens, requires lock-free handle-registry atomics and requires the caller to stop/join both sides before destroy. Blood uses the bridge for manual process-snapshot deltas: each comparison receives a new source-session ID, normalized process headers are pushed in order, then drained in bounded batches and retained in memory. This is a real Blood-to-native-to-Blood transfer path, but the input remains manual snapshot differences, not an ETW/WMI collector or real-time observation.
 
 Batch transfer from native code to Blood should use a fixed maximum batch size. The UI consumes batches on its normal event/update path; it must not poll at a high frequency. A collector failure is isolated to that source and reported as degraded coverage.
 
@@ -86,9 +86,9 @@ The native prototype defines schema version 1 with a fixed-width, pointer-free h
 | operation_status | Provider operation result/status when available |
 | payload_type / payload_length | Typed payload discriminator and byte length |
 
-The initial payload variants are:
+The supported source values include Process ETW, File ETW, Registry ETW, Network and Process Snapshot. The last source is used by the current Blood transfer path; the first four describe provider/source categories, but their live collectors are not implemented. The initial payload variants are:
 
-- **Process:** no variable payload in the current ABI prototype; process start/stop metadata is carried in the fixed header. Full image path is a later privacy-reviewed addition.
+- **Process ETW / process snapshot:** no variable payload in the current ABI; process start/stop metadata is carried in the fixed header. `PROCESS_SNAPSHOT` identifies deltas inferred from two manual snapshots and must not be reported as ETW. Full image path remains a later privacy-reviewed addition.
 - **File:** UTF-16LE path bytes without a trailing NUL, with file operation represented by the closed event-kind enum.
 - **Registry:** UTF-16LE key path bytes without a trailing NUL, with registry operation represented by the closed event-kind enum. Registry value data is not collected.
 - **Network:** fixed version-1 payload containing address family, protocol, state, local/remote ports and local/remote address bytes. It does not contain packets.
@@ -233,7 +233,8 @@ Portable tests validate the native queue and validator logic, but they do not pr
 5. [x] Document ETW permission boundaries and the WMI alternative for standard-user investigation.
 6. [x] Add a read-only token-membership probe for ETW session eligibility; it does not change privileges or start a session.
 7. [ ] Verify WMI process start/stop notifications under a standard Windows 11 user account.
-8. [ ] Add normalized-event batch transfer into Blood.
+8. [x] Transfer manual process-snapshot deltas through the native queue into a bounded normalized Blood history using batches of at most 256 records.
+9. [ ] Add live ETW/WMI source adapters and feed their events through the same bridge.
 9. [ ] Add an opt-in ETW process lifecycle adapter only for tokens already authorized to control the selected session.
 10. [ ] Add per-source diagnostics and a bounded Activity timeline.
 11. [ ] Prototype file and registry sources separately, with explicit coverage and privilege limitations.
