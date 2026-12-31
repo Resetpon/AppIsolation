@@ -20,11 +20,16 @@ The observed-event queue suite compiles without the Win32 shim. It covers:
 - Caller-buffer-too-small behavior without dequeueing the record.
 - Byte-ring wraparound across both event headers and variable payloads.
 - Queue occupancy and high-water metrics.
-- Invalid initialization, unsupported schema, unknown flags and source/session mismatch.\n- Batch dequeue ordering, event-capacity boundaries, concatenated payload layout, partial-batch buffer exhaustion and retry without losing the first non-fitting event.\n\nThe separate concurrency suite runs on Ubuntu CI with pthreads and exercises the SPSC producer/consumer contract over 200,000 records while reading metrics concurrently.
+- Invalid initialization, unsupported schema, unknown flags and source/session mismatch.
+- Batch dequeue ordering, event-capacity boundaries, concatenated payload layout, partial-batch buffer exhaustion and retry without losing the first non-fitting event.
+
+The separate concurrency suite runs on Ubuntu CI with pthreads and exercises the SPSC producer/consumer contract over 200,000 records while reading metrics concurrently.
 
 The queue is a caller-allocated, allocation-free SPSC primitive: exactly one producer and one consumer must use a queue, and a separate queue is required for each source/session. Initialization checks that the target provides lock-free 64-bit atomics and rejects unsupported targets. The portable suite validates deterministic queue behavior but does not establish Windows ETW callback behavior or end-to-end integration with Blood. A separate Linux pthread stress test runs one producer and one consumer through 200,000 ordered records while sampling occupancy metrics; it checks data integrity, order and capacity bounds, but is not a substitute for Windows concurrency testing or a formal memory-model proof.
 
-The process-event correlation suite compiles without the Win32 shim. It covers exact PID + creation-time matches, PID reuse rejection, missing PID, zero PID, duplicate PID ambiguity, missing identity with best-effort attribution and invalid arguments. It does not test a time-window cache, out-of-order lifecycle reconciliation or live ETW data because those components do not exist yet. The batch API is a native ABI only; Blood-side transfer is not implemented. Best-effort matches must not be treated as durable application identity.
+The process-event correlation suite compiles without the Win32 shim. It covers supported source/kind pairing, common event-header validation, exact PID + creation-time matches, PID reuse rejection, missing/zero PID, duplicate-PID ambiguity and best-effort attribution when either identity timestamp is unavailable. It does not test a time-window cache, out-of-order lifecycle reconciliation or live provider data because those components do not exist yet. The batch API is a native ABI only; Blood-side transfer is not implemented. Best-effort matches must not be treated as durable application identity.
+
+The ETW research document records the Windows session-control permission boundary and the planned non-elevated WMI feasibility check. No ETW/WMI collector exists, and no permission elevation or group changes are performed by tests.
 
 The shim does not validate the Windows SDK ABI, Windows linker behavior or live Windows runtime behavior.
 
