@@ -42,6 +42,9 @@ Invoke-CheckedNative -Program $bloodCommand.Source -Arguments @('pkg', 'lock')
 Write-Host '== PowerShell syntax tests =='
 & (Join-Path $PSScriptRoot 'test-powershell.ps1')
 
+Write-Host '== Windows setup contract tests =='
+& (Join-Path $PSScriptRoot 'test-setup-contract.ps1')
+
 Write-Host '== Compile WMI source smoke test =='
 & (Join-Path $PSScriptRoot 'build-wmi-process-source-smoke.ps1')
 
