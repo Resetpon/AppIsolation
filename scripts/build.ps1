@@ -48,17 +48,10 @@ Write-Host '== Compile WMI source smoke test =='
 Write-Host '== Portable native bridge tests =='
 $bashCommand = Get-Command bash -ErrorAction SilentlyContinue
 $ccCommand = Get-Command cc -ErrorAction SilentlyContinue
-if ($bashCommand -and ($ccCommand -or $clangCommand)) {
-    $oldCc = $env:CC
-    try {
-        if (-not $ccCommand) { $env:CC = 'clang' }
-        Invoke-CheckedNative -Program $bashCommand.Source -Arguments @('./scripts/test-native.sh')
-    } finally {
-        if ($null -eq $oldCc) { Remove-Item Env:CC -ErrorAction SilentlyContinue }
-        else { $env:CC = $oldCc }
-    }
+if ($bashCommand -and $ccCommand) {
+    Invoke-CheckedNative -Program $bashCommand.Source -Arguments @('./scripts/test-native.sh')
 } else {
-    Write-Warning 'bash and a C compiler were not both found; portable C tests are still required and run in the Ubuntu CI job.'
+    Write-Warning 'Portable C tests are run in the Ubuntu CI job when a POSIX toolchain is not available on Windows.'
 }
 
 Write-Host '== Blood check =='
