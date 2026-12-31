@@ -22,7 +22,7 @@ The observed-event queue suite compiles without the Win32 shim. It covers:
 - Queue occupancy and high-water metrics.
 - Invalid initialization, unsupported schema, unknown flags and source/session mismatch.
 
-The queue is a caller-allocated, allocation-free SPSC primitive: exactly one producer and one consumer must use a queue, and a separate queue is required for each source/session. The portable suite validates deterministic queue behavior but is not a concurrent stress test and does not establish Windows ETW callback behavior, lock-free implementation on every target, or end-to-end integration with Blood.
+The queue is a caller-allocated, allocation-free SPSC primitive: exactly one producer and one consumer must use a queue, and a separate queue is required for each source/session. Initialization checks that the target provides lock-free 64-bit atomics and rejects unsupported targets. The portable suite validates deterministic queue behavior but is not a concurrent stress test and does not establish Windows ETW callback behavior or end-to-end integration with Blood.
 
 The shim does not validate the Windows SDK ABI, Windows linker behavior or live Windows runtime behavior.
 
