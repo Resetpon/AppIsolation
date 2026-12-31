@@ -178,6 +178,10 @@ ai_event_queue_status ai_event_queue_init(
     atomic_init(&queue->duplicate_count, 0u);
     atomic_init(&queue->high_water_records, 0u);
     atomic_init(&queue->high_water_bytes, 0u);
+    if (!atomic_is_lock_free(&queue->write_sequence)) {
+        queue->initialized = 0u;
+        return AI_EVENT_QUEUE_ATOMICS_UNSUPPORTED;
+    }
     queue->initialized = 1u;
     return AI_EVENT_QUEUE_OK;
 }
