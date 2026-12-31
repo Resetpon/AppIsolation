@@ -25,6 +25,18 @@ static _Atomic(uintptr_t) ai_event_pipeline_contexts[AI_EVENT_PIPELINE_MAX_CONTE
 };
 static atomic_uint_fast64_t ai_event_pipeline_next_handle = ATOMIC_VAR_INIT(1u);
 
+static int ai_event_pipeline_source_is_valid(uint32_t source) {
+    switch (source) {
+        case AI_EVENT_SOURCE_PROCESS_ETW:
+        case AI_EVENT_SOURCE_FILE_ETW:
+        case AI_EVENT_SOURCE_REGISTRY_ETW:
+        case AI_EVENT_SOURCE_NETWORK:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 static uint64_t ai_event_pipeline_allocate_handle(void) {
     uint_fast64_t current = atomic_load_explicit(
         &ai_event_pipeline_next_handle, memory_order_relaxed
@@ -89,7 +101,8 @@ uint64_t ai_event_pipeline_create(
     uint32_t *status_out
 ) {
     if (status_out != NULL) *status_out = AI_EVENT_PIPELINE_INVALID_ARGUMENT;
-    if (status_out == NULL || source_session_id == 0u
+    if (status_out == NULL || !ai_event_pipeline_source_is_valid(source)
+        || source_session_id == 0u
         || record_capacity == 0u || record_capacity > AI_EVENT_QUEUE_MAX_RECORDS
         || storage_capacity < sizeof(ai_observed_event)
         || storage_capacity > AI_EVENT_QUEUE_MAX_BYTES) {
