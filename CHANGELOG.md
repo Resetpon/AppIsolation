@@ -58,7 +58,7 @@
 - Add a PowerShell 5.1 diagnostic for read-only WMI process-start and process-stop subscriptions; it launches a short-lived child and verifies returned events by PID.
 - Emit structured JSON with subscription results, event metadata, current identity and an administrator-role hint.
 - Stop and dispose watchers and the test process; do not elevate or change privileges, groups, services, registry settings or local policy.
-- Add Windows CI parsing for every project PowerShell script. The WMI diagnostic has not yet been run under a standard Windows 11 user account.
+- Add Windows CI parsing for every project PowerShell script. A user-run non-elevated Windows 11 diagnostic was denied at subscription startup; record this as a machine/account-specific negative result, not a universal platform limitation.
 
 ## Unreleased — Per-source lifecycle state machine
 
