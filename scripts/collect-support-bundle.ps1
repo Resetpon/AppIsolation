@@ -16,6 +16,18 @@ $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $admin = ([Security.Principal.WindowsPrincipal]::new(
     [Security.Principal.WindowsIdentity]::GetCurrent()
 )).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$vswherePath = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\\Installer\\vswhere.exe'
+$vsInstallPath = $null
+if (Test-Path -LiteralPath $vswherePath) {
+    $vsInstallPath = (& $vswherePath -latest -products '*' -requires Microsoft.VisualStudio.Workload.VCTools -property installationPath 2>$null | Select-Object -First 1)
+}
+$sdkIncludePath = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\\10\\Include'
+$sdk26100 = @()
+if (Test-Path -LiteralPath $sdkIncludePath) {
+    $sdk26100 = @(Get-ChildItem -LiteralPath $sdkIncludePath -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^10\\.0\\.26100\\.' } |
+        Select-Object -ExpandProperty Name)
+}
 
 function Get-ToolVersion {
     param([string]$Name, [string[]]$Arguments = @('--version'))
@@ -38,6 +50,8 @@ function Get-ToolVersion {
     "CPU: $($cpu.Name)"
     "PowerShell: $($PSVersionTable.PSVersion)"
     "Current shell elevated: $admin"
+    "Visual Studio C++ Build Tools: $(if ($vsInstallPath) { $vsInstallPath } else { 'NOT FOUND' })"
+    "Windows 11 SDK 26100: $(if ($sdk26100.Count -gt 0) { $sdk26100 -join ', ' } else { 'NOT FOUND' })"
     ''
     (Get-ToolVersion 'git')
     ''
@@ -62,8 +76,13 @@ if (Test-Path -LiteralPath (Join-Path $root '.git')) {
 $setupLog = Join-Path $diagnosticsDir 'setup.log'
 if (Test-Path -LiteralPath $setupLog) {
     $content = Get-Content -LiteralPath $setupLog -Raw
+    if ($env:USERDOMAIN -and $env:USERNAME) {
+        $domainIdentity = $env:USERDOMAIN + '\\' + $env:USERNAME
+        $content = $content.Replace($domainIdentity, '<USER>')
+    }
     if ($env:USERPROFILE) { $content = $content.Replace($env:USERPROFILE, '%USERPROFILE%') }
     if ($env:USERNAME) { $content = $content.Replace($env:USERNAME, '<USER>') }
+    if ($env:COMPUTERNAME) { $content = $content.Replace($env:COMPUTERNAME, '<COMPUTER>') }
     Set-Content -LiteralPath (Join-Path $workDir 'setup.log') -Value $content -Encoding UTF8
 }
 
