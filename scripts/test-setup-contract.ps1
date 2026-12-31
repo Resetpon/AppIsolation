@@ -38,7 +38,7 @@ $checks = @(
     @{ Name = 'Build runs Blood check, tests, lint and Windows build'; Passed = ($build.Contains("'check'") -and $build.Contains("'test'") -and $build.Contains("'lint'") -and $build.Contains("'build'")) }
     @{ Name = 'Build compiles the native WMI smoke harness'; Passed = $build.Contains('build-wmi-process-source-smoke.ps1') }
     @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
-    @{ Name = 'README documents the full bootstrap command'; Passed = ($readme.Contains('scripts/setup-windows.ps1') -and $readme.Contains('scripts/collect-support-bundle.ps1')) }
+    @{ Name = 'README documents the full bootstrap command'; Passed = ($readme.Contains('scripts\setup-windows.ps1') -and $readme.Contains('scripts\collect-support-bundle.ps1')) }
     @{ Name = 'Local diagnostics are excluded from Git'; Passed = $gitIgnore.Contains('diagnostics/') }
 )
 
