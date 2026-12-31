@@ -1,3 +1,4 @@
+#requires -Version 5.1
 [CmdletBinding()]
 param()
 
@@ -34,6 +35,7 @@ function Invoke-WingetInstall {
 }
 
 function Refresh-ProcessPath {
+    # Preserve transient caller PATH entries while making newly installed tools visible.
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $extraPaths = @(
@@ -42,7 +44,14 @@ function Refresh-ProcessPath {
         (Join-Path $env:ProgramFiles 'Git\cmd'),
         (Join-Path $env:ProgramFiles 'Git\bin')
     )
-    $env:Path = (@($machinePath, $userPath) + $extraPaths | Where-Object { $_ }) -join ';'
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $ordered = [System.Collections.Generic.List[string]]::new()
+    foreach ($entry in @($env:Path -split ';') + @($machinePath -split ';') + @($userPath -split ';') + $extraPaths) {
+        if ([string]::IsNullOrWhiteSpace($entry)) { continue }
+        $candidate = $entry.Trim()
+        if ($seen.Add($candidate)) { $ordered.Add($candidate) }
+    }
+    $env:Path = $ordered -join ';'
 }
 
 function Get-VsWherePath {
@@ -56,6 +65,17 @@ try {
     Write-Host '=== AppIsolation Windows 11 development setup ==='
     Write-Host 'This installs the pinned Blood compiler, LLVM and Microsoft C++ Build Tools.'
     Write-Host 'Visual Studio Build Tools may request UAC elevation. No security settings are changed.'
+
+    if (-not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess) {
+        throw 'Run this installer from 64-bit PowerShell on a 64-bit Windows installation.'
+    }
+    if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+        throw "AppIsolation currently targets Windows x64. Detected architecture: $env:PROCESSOR_ARCHITECTURE"
+    }
+    $osInfo = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+    if ([int]$osInfo.BuildNumber -lt 22000 -or [int]$osInfo.ProductType -ne 1) {
+        throw "Windows 11 desktop x64 is required. Detected: $($osInfo.Caption), build $($osInfo.BuildNumber)."
+    }
 
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         throw 'WinGet was not found. Install or update Microsoft App Installer from the Microsoft Store, then reopen PowerShell.'
@@ -93,6 +113,7 @@ try {
             $vsArguments = @(
                 'modify', '--installPath', $anyVsInstall,
                 '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+                '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100',
                 '--includeRecommended', '--quiet', '--wait', '--norestart'
             )
             & $setupExe @vsArguments
@@ -102,12 +123,34 @@ try {
         } else {
             Invoke-WingetInstall -PackageId 'Microsoft.VisualStudio.BuildTools' -ExtraArguments @(
                 '--override',
-                '--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+                '--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.Windows11SDK.26100 --includeRecommended'
             )
         }
     }
 
     Refresh-ProcessPath
+
+    Write-Host '== Verify Clang toolchain =='
+    $clangOutput = (& clang --version 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0 -or $clangOutput -notmatch '(?im)\bclang version\s+(\d+)\.') {
+        throw 'Could not determine the installed Clang version. Install LLVM 16 or newer.'
+    }
+    $clangMajor = [int]$Matches[1]
+    if ($clangMajor -lt 16) {
+        Write-Host "Clang $clangMajor is too old; upgrading LLVM through WinGet."
+        & winget upgrade --id LLVM.LLVM --exact --source winget --accept-package-agreements --accept-source-agreements
+        if ($LASTEXITCODE -ne 0) {
+            throw 'LLVM upgrade failed. Update LLVM.LLVM with WinGet and rerun setup.'
+        }
+        Refresh-ProcessPath
+        $clangOutput = (& clang --version 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $clangOutput -notmatch '(?im)\bclang version\s+(\d+)\.') {
+            throw 'Could not verify Clang after the LLVM upgrade.'
+        }
+        $clangMajor = [int]$Matches[1]
+        if ($clangMajor -lt 16) { throw "Clang 16 or newer is required; found version $clangMajor." }
+    }
+    Write-Host "Clang major version: $clangMajor"
 
     Write-Host '== Install Blood 0.0.28 =='
     $bloodBin = Join-Path $env:LOCALAPPDATA 'Programs\Blood\bin'
@@ -145,14 +188,84 @@ try {
         throw 'The Visual C++ Build Tools workload is not installed. Rerun this setup from an elevated PowerShell window and accept the installer prompt.'
     }
 
-    $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
-    $sdkVersions = @()
-    if (Test-Path -LiteralPath $sdkRoot) {
-        $sdkVersions = @(Get-ChildItem -LiteralPath $sdkRoot -Directory -ErrorAction SilentlyContinue)
+    $setupExe = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+    if (-not (Test-Path -LiteralPath $setupExe)) {
+        throw 'Visual Studio setup.exe is missing; Windows SDK installation cannot be repaired automatically.'
     }
-    if ($sdkVersions.Count -eq 0) {
-        throw 'Windows SDK headers were not found. Modify Visual Studio Build Tools and include a Windows 10/11 SDK.'
+
+    $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
+    $sdkIncludeRoot = Join-Path $sdkRoot 'Include'
+    $sdkLibRoot = Join-Path $sdkRoot 'Lib'
+    $sdkComponent = 'Microsoft.VisualStudio.Component.Windows11SDK.26100'
+    $sdkVersion = $null
+
+    if (Test-Path -LiteralPath $sdkIncludeRoot) {
+        $sdkCandidates = @(Get-ChildItem -LiteralPath $sdkIncludeRoot -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^10\.0\.26100\.' } |
+            Sort-Object Name -Descending)
+        foreach ($candidate in $sdkCandidates) {
+            $includeVersion = $candidate.FullName
+            $libVersion = Join-Path $sdkLibRoot $candidate.Name
+            $requiredSdkFiles = @(
+                (Join-Path $includeVersion 'um\Windows.h'),
+                (Join-Path $includeVersion 'shared\windef.h'),
+                (Join-Path $includeVersion 'ucrt\corecrt.h'),
+                (Join-Path $libVersion 'um\x64\Kernel32.Lib'),
+                (Join-Path $libVersion 'ucrt\x64\libucrt.lib')
+            )
+            if (@($requiredSdkFiles | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) {
+                $sdkVersion = $candidate.Name
+                break
+            }
+        }
     }
+
+    if (-not $sdkVersion) {
+        Write-Host "== Add the required Windows 11 SDK component: $sdkComponent =="
+        $vsArguments = @(
+            'modify', '--installPath', $vcInstall,
+            '--add', $sdkComponent,
+            '--quiet', '--wait', '--norestart'
+        )
+        & $setupExe @vsArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Visual Studio Installer could not add $sdkComponent (exit $LASTEXITCODE)."
+        }
+
+        if (Test-Path -LiteralPath $sdkIncludeRoot) {
+            $sdkCandidates = @(Get-ChildItem -LiteralPath $sdkIncludeRoot -Directory -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match '^10\.0\.26100\.' } |
+                Sort-Object Name -Descending)
+            foreach ($candidate in $sdkCandidates) {
+                $includeVersion = $candidate.FullName
+                $libVersion = Join-Path $sdkLibRoot $candidate.Name
+                $requiredSdkFiles = @(
+                    (Join-Path $includeVersion 'um\Windows.h'),
+                    (Join-Path $includeVersion 'shared\windef.h'),
+                    (Join-Path $includeVersion 'ucrt\corecrt.h'),
+                    (Join-Path $libVersion 'um\x64\Kernel32.Lib'),
+                    (Join-Path $libVersion 'ucrt\x64\libucrt.lib')
+                )
+                if (@($requiredSdkFiles | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) {
+                    $sdkVersion = $candidate.Name
+                    break
+                }
+            }
+        }
+    }
+
+    if (-not $sdkVersion) {
+        throw 'The Windows 11 SDK 26100 headers and x64 libraries were not found after Visual Studio installation.'
+    }
+
+    $vcToolsRoot = Join-Path $vcInstall 'VC\Tools\MSVC'
+    $x64Compiler = @(Get-ChildItem -Path (Join-Path $vcToolsRoot '*\bin\Hostx64\x64\cl.exe') -File -ErrorAction SilentlyContinue)
+    if ($x64Compiler.Count -eq 0) {
+        throw 'The MSVC x64 compiler (Hostx64\x64\cl.exe) is missing from the selected Visual Studio installation.'
+    }
+
+    Write-Host "Windows 11 SDK: $sdkVersion"
+    Write-Host "MSVC x64 compiler: $($x64Compiler[0].FullName)"
 
     Write-Host '== Installed tool versions =='
     git --version
