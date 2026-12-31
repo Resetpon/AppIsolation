@@ -32,6 +32,8 @@ $checks = @(
     @{ Name = 'Requires 64-bit Windows 11 x64'; Passed = ($setup.Contains('Is64BitOperatingSystem') -and $setup.Contains('PROCESSOR_ARCHITECTURE') -and $setup.Contains('BuildNumber')) }
     @{ Name = 'Requires Clang 16 or newer'; Passed = ($setup.Contains('clang version') -and $setup.Contains('$clangMajor -lt 16')) }
     @{ Name = 'Installs the Visual C++ workload'; Passed = $setup.Contains('Microsoft.VisualStudio.Workload.VCTools') }
+    @{ Name = 'Does not pass unsupported --wait to Visual Studio Installer setup.exe'; Passed = ($setup -notmatch "(?m)^\s*'--wait'\s*,?\s*$") }
+    @{ Name = 'Runs Visual Studio Installer modify synchronously and checks its exit code'; Passed = ($setup.Contains('& $setupExe @vsArguments') -and $setup.Contains('Visual Studio Installer failed with exit code')) }
     @{ Name = 'Installs Windows 11 SDK 26100'; Passed = $setup.Contains('Microsoft.VisualStudio.Component.Windows11SDK.26100') }
     @{ Name = 'Checks the MSVC x64 compiler and SDK libraries'; Passed = ($setup.Contains('Hostx64') -and $setup.Contains('libucrt.lib') -and $setup.Contains('Kernel32.Lib')) }
     @{ Name = 'Preserves the current PowerShell PATH'; Passed = ($setup.Contains('$env:Path -split') -and $setup.Contains('HashSet[string]')) }
