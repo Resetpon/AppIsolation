@@ -1278,7 +1278,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 pub fn main() -> u8 {
-    provide { WinProbe, std.sys.Host } {
+    provide { WinProbe, EventPipeline, std.sys.Host } {
         let inventory = collect_processes()
         let etw_access = collect_etw_access()
         let has_snapshot = !inventory.failed
