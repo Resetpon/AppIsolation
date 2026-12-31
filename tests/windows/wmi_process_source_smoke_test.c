@@ -194,7 +194,7 @@ int main(void) {
             &source_dropped,
             &queue_status
         );
-        if (status != AI_WMI_SOURCE_OK || source_state == AI_SOURCE_RUNNING
+        if (status != AI_WMI_SOURCE_OK || (source_state == AI_SOURCE_RUNNING || source_state == AI_SOURCE_DEGRADED)
             || source_state == AI_SOURCE_FAILED) {
             break;
         }
@@ -304,7 +304,8 @@ int main(void) {
         observations.child_pid, process_exited, &observations,
         source_state, events_seen, malformed_events, source_dropped,
         &metrics, (uint32_t)start_status, win32_error, hresult,
-        observations.queue_error != 0u ? observations.queue_error : (uint32_t)destroy_status
+        observations.queue_error != 0u ? observations.queue_error
+            : (queue_status != 0u ? queue_status : (uint32_t)destroy_status)
     );
 
     return passed && destroy_status == AI_EVENT_PIPELINE_OK ? 0 : 4;
