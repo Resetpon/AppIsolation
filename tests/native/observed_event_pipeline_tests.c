@@ -78,7 +78,7 @@ static void test_invalid_create_and_handle(void) {
     assert(ai_event_pipeline_create(
         999u, TEST_SESSION, 8u, 1024u, &status
     ) == 0u);
-    assert(status == AI_EVENT_PIPELINE_QUEUE_INIT_FAILED);
+    assert(status == AI_EVENT_PIPELINE_INVALID_ARGUMENT);
 
     ai_event_queue_metrics metrics;
     assert(ai_event_pipeline_get_metrics(0u, &metrics) == AI_EVENT_PIPELINE_INVALID_HANDLE);
