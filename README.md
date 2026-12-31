@@ -19,7 +19,7 @@ AppIsolation is developed with assistance from **ChatGPT (OpenAI)**. The main ap
 - Per-process and overall established IPv4 TCP connection counts via IP Helper owner-PID data, refreshed with the process snapshot.
 - Interactive policy preview for file reads, file writes, registry changes, network connections and child-process starts. Global defaults and up to 128 application profiles show Observe / Ask / Block outcomes. Settings are saved under the current user's Windows local application-data directory using bounded JSON, atomic durable writes and a last-known-good backup. A corrupt primary file falls back to a validated backup; invalid settings, profile identities and unsupported schema versions are rejected. Preview does not intercept or enforce actions.
 - Portable C tests cover process inventory, file-integrity API plumbing, the bounded observed-event queue, conservative process-instance correlation and the per-source lifecycle state machine. The queue, correlation helper and opaque C-owned pipeline bridge are compiled into the Windows target. Blood sends manual process-snapshot deltas through the bridge and has an explicit Start/Stop path for an experimental WMI process-start/stop worker. The WMI COM worker is compiled into the Windows target and feeds a separate bounded queue, but its behavior has not yet been validated on a real non-elevated Windows 11 account. No ETW collector is connected.
-- A manual PowerShell 5.1 WMI preflight remains available at `scripts/probe-wmi-process-events.ps1`. The in-app WMI worker is experimental; subscription access, event coverage and shutdown behavior still require validation on a real non-elevated Windows 11 account.
+- A manual PowerShell 5.1 WMI preflight remains available at `scripts/probe-wmi-process-events.ps1`. The native worker smoke test is available at `scripts/test-wmi-process-source.ps1` and must be run from a non-elevated Windows session.
 - Windows CI also parses all PowerShell scripts before the Blood build.
 - About includes a read-only ETW permission preflight that checks current-token group membership and reports potential session eligibility. It does not start ETW, elevate, change privileges or modify group membership.
 - GitHub Actions runs the portable C suites and Windows Blood validation/build.
@@ -51,6 +51,26 @@ Windows 11 x64 requirements: Blood 0.0.28, Clang 16+, lld-link.exe, Visual Studi
 Install Blood using the official Windows instructions: https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md, then run BUILD_WINDOWS.bat.
 
 The script runs portable C tests when available, then blood check, blood test, blood lint and the Windows executable build.
+
+## Full Windows 11 setup
+
+From PowerShell, clone the working branch and run the complete dependency installer/build script:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force; if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'Install Microsoft App Installer / WinGet first.' }; if (-not (Get-Command git -ErrorAction SilentlyContinue)) { winget install --id Git.Git --exact --source winget --accept-package-agreements --accept-source-agreements; $env:Path += ';C:\\Program Files\\Git\\cmd' }; $repo = Join-Path $HOME 'AppIsolation'; if (Test-Path (Join-Path $repo '.git')) { git -C $repo fetch origin; git -C $repo checkout feature/process-inventory-0.2.0; git -C $repo pull --ff-only origin feature/process-inventory-0.2.0 } else { git clone --branch feature/process-inventory-0.2.0 --single-branch https://github.com/Resetpon/AppIsolation.git $repo }; if ($LASTEXITCODE -ne 0) { throw 'Git clone/update failed.' }; Set-Location $repo; .\\scripts\\setup-windows.ps1
+```
+
+The installer uses WinGet to install LLVM (Clang/lld-link) and Visual Studio Build Tools with the C++ workload and recommended Windows SDK, then installs Blood 0.0.28, runs checks and builds `dist\\AppIsolation.exe`. Visual Studio Installer may request UAC elevation.
+
+Afterward, run the real WMI worker smoke test from a **normal, non-elevated** PowerShell session:
+
+```powershell
+cd $HOME\\AppIsolation
+.\\scripts\\test-wmi-process-source.ps1
+.\\scripts\\collect-support-bundle.ps1
+```
+
+Attach the generated `diagnostics\\AppIsolation-support-*.zip` to a ChatGPT message for diagnostics. It contains tool versions, Git revision/status, the build log and WMI JSON result. It does not grant ChatGPT direct access to the computer.
 
 ## Principles
 
