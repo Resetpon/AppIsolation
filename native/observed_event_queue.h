@@ -126,7 +126,8 @@ typedef enum ai_event_queue_status {
     AI_EVENT_QUEUE_INVALID_EVENT = 4u,
     AI_EVENT_QUEUE_DUPLICATE_SEQUENCE = 5u,
     AI_EVENT_QUEUE_BUFFER_TOO_SMALL = 6u,
-    AI_EVENT_QUEUE_CORRUPT = 7u
+    AI_EVENT_QUEUE_CORRUPT = 7u,
+    AI_EVENT_QUEUE_ATOMICS_UNSUPPORTED = 8u
 } ai_event_queue_status;
 
 typedef struct ai_event_queue_metrics {
