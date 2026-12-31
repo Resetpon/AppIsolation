@@ -15,7 +15,7 @@ The 0.3.2-dev application currently:
 
 The current `ProcessEvent` structure is process-specific. It must not silently become a generic file/registry/network event structure by adding ambiguous fields. A separate normalized observation model is required.
 
-A standalone native prototype now defines a versioned pointer-free event header, typed payload variants and a caller-allocated SPSC byte-ring queue. This module is exercised by portable C tests but is not yet linked into the application or connected to any Windows provider.
+A standalone native prototype now defines a versioned pointer-free event header, typed payload variants and a caller-allocated SPSC byte-ring queue. A separate pure-C correlation helper compares normalized event PID/creation-time identity with a bounded process snapshot. Both modules are exercised by portable C tests but are not yet linked into the application or connected to any Windows provider.
 
 ## 2. Goals and non-goals
 
