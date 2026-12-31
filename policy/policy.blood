@@ -21,12 +21,12 @@ pub enum Decision {
 
 @derive(Copy, Eq)
 pub struct Policy {
-    observe_file_reads: bool = true,
-    allow_network: bool = false,
-    block_file_writes: bool = false,
-    block_registry_writes: bool = false,
-    block_network: bool = false,
-    block_child_process_start: bool = false,
+    pub observe_file_reads: bool = true,
+    pub allow_network: bool = false,
+    pub block_file_writes: bool = false,
+    pub block_registry_writes: bool = false,
+    pub block_network: bool = false,
+    pub block_child_process_start: bool = false,
 }
 
 pub fn evaluate(policy: Policy, action: Action) -> Decision {

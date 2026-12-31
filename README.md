@@ -5,7 +5,7 @@ Free, open-source application monitoring and isolation for Windows 11. One unifi
 ## Development
 
 AppIsolation is developed with assistance from **ChatGPT (OpenAI)**. The main application, interface and policy logic are written in **Blood**. A small **C / Win32** layer is used only where direct access to Windows APIs is required.
-> Development status: 0.2.6-dev. Not a security product yet. The current build takes a bounded, read-only process snapshot, maps established IPv4 TCP connections to process IDs, captures process creation timestamps where query access permits, computes SHA-256 for a selected executable and evaluates its Authenticode trust using Windows. For trusted embedded signatures it also attempts to read certificate subject/issuer, certificate SHA-256 thumbprint and a timestamp countersigner. It does not sandbox, block or modify applications. Do not rely on it to protect a computer.
+> Development status: 0.3.0-dev. Not a security product yet. The current build takes a bounded, read-only process snapshot, maps established IPv4 TCP connections to process IDs, captures process creation timestamps where query access permits, computes SHA-256 for a selected executable and evaluates its Authenticode trust using Windows. For trusted embedded signatures it also attempts to read certificate subject/issuer, certificate SHA-256 thumbprint and a timestamp countersigner. The Rules page now exposes a global, session-only policy preview for file reads, file writes, registry changes, network connections and child-process starts. Preview decisions are not enforced. Do not rely on it to protect a computer.
 
 ## Current implementation
 
@@ -17,7 +17,7 @@ AppIsolation is developed with assistance from **ChatGPT (OpenAI)**. The main ap
 - Up to 512 retained process rows; manual refresh only, no background polling.
 - Activity page: best-effort process-start/process-exit deltas inferred between consecutive successful manual snapshots; retains the latest 512 detected events and marks them as refresh-detection times, not exact event times.
 - Per-process and overall established IPv4 TCP connection counts via IP Helper owner-PID data, refreshed with the process snapshot.
-- Deterministic policy preview and unit tests; not connected to enforcement.
+- Interactive, global policy preview for file reads, file writes, registry changes, network connections and child-process starts. It shows Observe / Ask / Block outcomes, supports session-only toggles and reset-to-defaults, and does not intercept or enforce actions.
 - Portable C tests for process inventory and file-integrity API plumbing, including bounded reads, signature-state mapping, failures and cleanup. The shims do not validate the real Windows cryptographic provider or trust store.
 - GitHub Actions for portable native tests and Windows Blood validation/build.
 
@@ -30,7 +30,7 @@ The process list contains executable basenames only. Command lines, extended sig
 1. Full process identity, signer metadata, hashes and real-time lifecycle events.
 2. Filesystem, registry and process event collection.
 3. Per-application activity timeline and local reports.
-4. Declarative rules and explicit user approval.
+4. Per-application declarative rules, explicit user approval and a verified dry-run workflow.
 5. AppContainer, restricted-token, ACL and Job Object isolation experiments.
 6. Network policy integration.
 7. Threat modelling and independent security review.

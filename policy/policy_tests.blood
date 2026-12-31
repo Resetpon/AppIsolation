@@ -36,3 +36,28 @@ test "child-process denial is independent from file modifications" {
     assert evaluate(policy, Action.FileWrite) == Decision.AskUser
     assert evaluate(policy, Action.RegistryWrite) == Decision.AskUser
 }
+
+test "file-read observation can be changed without changing write decisions" {
+    let policy = Policy { observe_file_reads: false }
+    assert evaluate(policy, Action.FileRead) == Decision.AskUser
+    assert evaluate(policy, Action.FileWrite) == Decision.AskUser
+}
+
+test "network allow and block produce distinct preview decisions" {
+    let allow = Policy { allow_network: true }
+    let block = Policy { block_network: true }
+    assert evaluate(allow, Action.NetworkConnect) == Decision.Observe
+    assert evaluate(block, Action.NetworkConnect) == Decision.Block
+    assert evaluate(block, Action.FileWrite) == Decision.AskUser
+}
+
+test "each write and child-process block remains independent" {
+    let registry = Policy { block_registry_writes: true }
+    assert evaluate(registry, Action.RegistryWrite) == Decision.Block
+    assert evaluate(registry, Action.FileWrite) == Decision.AskUser
+    assert evaluate(registry, Action.ChildProcessStart) == Decision.AskUser
+
+    let child = Policy { block_child_process_start: true }
+    assert evaluate(child, Action.ChildProcessStart) == Decision.Block
+    assert evaluate(child, Action.RegistryWrite) == Decision.AskUser
+}

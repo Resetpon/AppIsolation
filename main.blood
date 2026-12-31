@@ -89,7 +89,12 @@ extern service WinProbe {
 @derive(Copy, Eq)
 enum Page { Overview, Applications, Activity, Rules, About }
 @derive(Copy, Eq)
-enum Msg { Navigate(Page), RefreshProcesses, InspectProcess(u32) }
+enum Msg {
+    Navigate(Page), RefreshProcesses, InspectProcess(u32),
+    ToggleReadObservation, ToggleNetworkAllow, ToggleNetworkBlock,
+    ToggleFileWriteBlock, ToggleRegistryWriteBlock, ToggleChildProcessBlock,
+    ResetPolicy,
+}
 
 struct State {
     inventory: ProcessInventory = ProcessInventory {},
@@ -101,6 +106,7 @@ struct State {
     has_snapshot: bool = false,
     refresh_failed: bool = false,
     event_capture_failed: bool = false,
+    policy: appisolation.policy.Policy = appisolation.policy.Policy {},
     active_page: Page = Page.Overview,
 }
 
@@ -339,7 +345,7 @@ fn draw_overview(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.text("build-title", "CURRENT BUILD", ui.StyleId.none())
-        v.text("build-state", "0.2.6-dev · snapshot-derived process activity", ui.StyleId.none())
+        v.text("build-state", "0.3.0-dev · snapshot-derived process activity", ui.StyleId.none())
         v.text("safety-notice", "This build does not sandbox, block, or modify applications. Process inspection uses query-only access.", ui.StyleId.none())
         v.text("privacy", "LOCAL ONLY  ·  NO ACCOUNT  ·  NO CLOUD  ·  NO TELEMETRY UPLOAD", ui.StyleId.none())
     }
@@ -466,11 +472,66 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         v.text("activity-scope", "Only process changes between successful snapshots are recorded. File, registry, UDP, IPv6 and per-connection events are not collected.", ui.StyleId.none())
     }
 }
-fn draw_rules(mut v: ui.View<Msg>) {
-    v.col("rules", ui.Box { gap: 12.0 }) { mut v =>
-        v.text("title", "Rules", ui.StyleId.none())
-        v.text("status", "POLICY PREVIEW ONLY  ·  NO ENFORCEMENT", ui.StyleId.none())
-        v.text("description", "The policy evaluator is not connected to Windows security controls.", ui.StyleId.none())
+fn policy_decision_text(decision: appisolation.policy.Decision) -> str {
+    match decision {
+        .Observe => "OBSERVE",
+        .AskUser => "ASK",
+        .Block => "BLOCK",
+    }
+}
+fn draw_rules(s: State, mut v: ui.View<Msg>) {
+    v.col("rules", ui.Box { gap: 10.0 }) { mut v =>
+        v.row("rules-heading", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            v.text("title", "Rules", ui.StyleId.none())
+            v.button("reset-rules", "Restore defaults", .ResetPolicy)
+        }
+        v.text("status", "SESSION-ONLY POLICY PREVIEW  ·  NO ENFORCEMENT", ui.StyleId.none())
+        v.text("description", "Change the proposed decision for each action type. These settings only change the preview, reset when AppIsolation exits, and do not issue prompts or control Windows.", ui.StyleId.none())
+        v.row("rule-file-read", ui.Box { gap: 12.0, h: .Fixed(54.0), align: .Center }) { mut v =>
+            v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
+                v.text("rule-name", "File reads", ui.StyleId.none())
+                v.text("rule-description", "Read access is observed by default in the policy model.", ui.StyleId.none())
+            }
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.FileRead))}", ui.StyleId.none())
+            v.button("rule-toggle", if s.policy.observe_file_reads { "Change to Ask" } else { "Change to Observe" }, .ToggleReadObservation)
+        }
+        v.row("rule-file-write", ui.Box { gap: 12.0, h: .Fixed(54.0), align: .Center }) { mut v =>
+            v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
+                v.text("rule-name", "File writes", ui.StyleId.none())
+                v.text("rule-description", "Ask by default; optional block in the preview.", ui.StyleId.none())
+            }
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.FileWrite))}", ui.StyleId.none())
+            v.button("rule-toggle", if s.policy.block_file_writes { "Clear block" } else { "Block in preview" }, .ToggleFileWriteBlock)
+        }
+        v.row("rule-registry-write", ui.Box { gap: 12.0, h: .Fixed(54.0), align: .Center }) { mut v =>
+            v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
+                v.text("rule-name", "Registry changes", ui.StyleId.none())
+                v.text("rule-description", "Ask by default; optional block in the preview.", ui.StyleId.none())
+            }
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.RegistryWrite))}", ui.StyleId.none())
+            v.button("rule-toggle", if s.policy.block_registry_writes { "Clear block" } else { "Block in preview" }, .ToggleRegistryWriteBlock)
+        }
+        v.row("rule-network", ui.Box { gap: 12.0, h: .Fixed(64.0), align: .Center }) { mut v =>
+            v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
+                v.text("rule-name", "Network connections", ui.StyleId.none())
+                v.text("rule-description", "Ask by default; preview can allow or block.", ui.StyleId.none())
+            }
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.NetworkConnect))}", ui.StyleId.none())
+            v.row("rule-controls", ui.Box { gap: 6.0 }) { mut v =>
+                v.button("network-allow", if s.policy.allow_network { "Clear allow" } else { "Allow in preview" }, .ToggleNetworkAllow)
+                v.button("network-block", if s.policy.block_network { "Clear block" } else { "Block in preview" }, .ToggleNetworkBlock)
+            }
+        }
+        v.row("rule-child-process", ui.Box { gap: 12.0, h: .Fixed(54.0), align: .Center }) { mut v =>
+            v.col("rule-info", ui.Box { gap: 3.0 }) { mut v =>
+                v.text("rule-name", "Child-process starts", ui.StyleId.none())
+                v.text("rule-description", "Ask by default; optional block in the preview.", ui.StyleId.none())
+            }
+            v.text("rule-decision", "PREVIEW: ${policy_decision_text(appisolation.policy.evaluate(s.policy, appisolation.policy.Action.ChildProcessStart))}", ui.StyleId.none())
+            v.button("rule-toggle", if s.policy.block_child_process_start { "Clear block" } else { "Block in preview" }, .ToggleChildProcessBlock)
+        }
+        v.text("network-precedence", "Network controls are mutually exclusive here: selecting Allow clears Block, and selecting Block clears Allow. The policy evaluator gives Block precedence if both flags are ever set.", ui.StyleId.none())
+        v.text("policy-scope", "The preview is global, not per-application. No file, registry, network or child-process events are currently intercepted. No process is terminated and no Windows security setting is changed.", ui.StyleId.none())
     }
 }
 fn draw_about(mut v: ui.View<Msg>) {
@@ -507,7 +568,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     Page.Overview => draw_overview(s, mut v)
                     Page.Applications => draw_applications(s, mut v)
                     Page.Activity => draw_activity(s, mut v)
-                    Page.Rules => draw_rules(mut v)
+                    Page.Rules => draw_rules(s, mut v)
                     Page.About => draw_about(mut v)
                 }
             }
@@ -564,6 +625,27 @@ pub fn main() -> u8 {
                     .InspectProcess(pid) => {
                         s.details = inspect_selected_process(pid, s.inventory.rows.view_of(), s.inventory.stored)
                     }
+                    .ToggleReadObservation => s.policy.observe_file_reads = !s.policy.observe_file_reads
+                    .ToggleFileWriteBlock => s.policy.block_file_writes = !s.policy.block_file_writes
+                    .ToggleRegistryWriteBlock => s.policy.block_registry_writes = !s.policy.block_registry_writes
+                    .ToggleChildProcessBlock => s.policy.block_child_process_start = !s.policy.block_child_process_start
+                    .ToggleNetworkAllow => {
+                        if s.policy.allow_network {
+                            s.policy.allow_network = false
+                        } else {
+                            s.policy.allow_network = true
+                            s.policy.block_network = false
+                        }
+                    }
+                    .ToggleNetworkBlock => {
+                        if s.policy.block_network {
+                            s.policy.block_network = false
+                        } else {
+                            s.policy.block_network = true
+                            s.policy.allow_network = false
+                        }
+                    }
+                    .ResetPolicy => s.policy = appisolation.policy.Policy {}
                 }
                 move cmds
             })
