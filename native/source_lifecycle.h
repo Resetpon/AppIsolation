@@ -25,7 +25,8 @@ typedef enum ai_source_lifecycle_status {
 
 /* Controller-thread-owned state. Do not mutate it concurrently.
  * generation increments for each accepted start attempt and identifies one
- * adapter lifetime; it is not a provider event sequence or process identity. */
+ * adapter lifetime; it is not a provider event sequence or process identity.
+ * Restart is permitted only after stop cleanup returns the source to Disabled. */
 typedef struct ai_source_lifecycle {
     uint32_t state;
     uint32_t last_error;
