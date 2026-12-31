@@ -44,7 +44,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Include the native source lifecycle state machine in the Windows build and parse project PowerShell scripts in Windows CI.
 - [ ] Execute and verify WMI process start/stop notifications under a standard Windows 11 standard-user account.
 - [x] Add an opaque C-owned event-pipeline handle API, matching Blood FFI declarations and a 200,000-record concurrent bridge stress test without exposing native atomic/pointer internals.
-- [ ] Connect the Blood Activity flow to bounded native batch transfer and decode payload slices.
+- [x] Connect the Blood Activity flow to bounded native batch transfer for manual process-snapshot deltas (no variable payload); keep the original display history alongside the normalized records.
 - [ ] Add opt-in ETW process lifecycle adapter only for already-authorized tokens, with snapshot reconciliation.
 - [ ] Add independent file and registry sources with explicit coverage and privilege limitations.
 - [x] Show an honest Activity-page source-coverage matrix for implemented snapshots and unimplemented providers.
