@@ -70,6 +70,18 @@ struct PersistedSettingsLoad {
     message: str = "",
 }
 
+struct EtwAccessStatus {
+    status: u32 = 1u32,
+    is_administrator: bool = false,
+    is_performance_log_user: bool = false,
+    is_local_system: bool = false,
+    is_local_service: bool = false,
+    is_network_service: bool = false,
+    can_control_standard_session: bool = false,
+    can_control_nt_kernel_logger: bool = false,
+    win32_error: u32 = 0u32,
+}
+
 struct ProcessDetails {
     selected_pid: u32 = 0u32,
     status: u32 = 0u32,
@@ -109,6 +121,7 @@ extern service WinProbe {
     fn process_tcp_counts(mut rows: [ProcessRecord], process_count: u64, mut established_total: u32, mut win32_error: u32) -> u32 = "ai_process_tcp_counts"
     fn process_inspect(pid: u32, expected_name: [u16], expected_creation_time_100ns: u64, mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
     fn file_inspect(path: [u16], mut sha256_hex: [u16], mut file_size: u64, mut signature_status: u32, mut signature_error: u32, mut win32_error: u32, mut crypto_error: u32, mut signer_subject: [u16], mut signer_issuer: [u16], mut certificate_sha256_hex: [u16], mut signing_time_utc: [u16], mut signer_metadata_status: u32, mut signer_metadata_error: u32) -> u32 = "ai_file_inspect"
+    fn etw_access_probe(mut is_administrator: u32, mut is_performance_log_user: u32, mut is_local_system: u32, mut is_local_service: u32, mut is_network_service: u32, mut can_control_standard_session: u32, mut can_control_nt_kernel_logger: u32, mut win32_error: u32) -> u32 = "ai_etw_access_probe"
 }
 
 @derive(Copy, Eq)
@@ -123,6 +136,7 @@ enum Msg {
 
 struct State {
     inventory: ProcessInventory = ProcessInventory {},
+    etw_access: EtwAccessStatus = EtwAccessStatus {},
     details: ProcessDetails = ProcessDetails {},
     events: Vec<ProcessEvent> = [],
     event_total: u64 = 0u64,
@@ -353,6 +367,38 @@ fn persist_state_settings(mut s: State) needs { std.sys.Fs, std.sys.Env } {
             s.persistence_status = 4u32
             s.persistence_message = "Local settings storage is unavailable. Current changes remain in memory only."
         }
+    }
+}
+
+fn collect_etw_access() -> EtwAccessStatus needs { WinProbe } {
+    let is_administrator: u32 = 0u32
+    let is_performance_log_user: u32 = 0u32
+    let is_local_system: u32 = 0u32
+    let is_local_service: u32 = 0u32
+    let is_network_service: u32 = 0u32
+    let can_control_standard_session: u32 = 0u32
+    let can_control_nt_kernel_logger: u32 = 0u32
+    let win32_error: u32 = 0u32
+    let status = WinProbe.etw_access_probe(
+        mut is_administrator,
+        mut is_performance_log_user,
+        mut is_local_system,
+        mut is_local_service,
+        mut is_network_service,
+        mut can_control_standard_session,
+        mut can_control_nt_kernel_logger,
+        mut win32_error,
+    )
+    EtwAccessStatus {
+        status,
+        is_administrator: is_administrator == 1u32,
+        is_performance_log_user: is_performance_log_user == 1u32,
+        is_local_system: is_local_system == 1u32,
+        is_local_service: is_local_service == 1u32,
+        is_network_service: is_network_service == 1u32,
+        can_control_standard_session: can_control_standard_session == 1u32,
+        can_control_nt_kernel_logger: can_control_nt_kernel_logger == 1u32,
+        win32_error,
     }
 }
 
@@ -929,12 +975,21 @@ fn draw_rules(s: State, mut v: ui.View<Msg>) {
         v.text("policy-scope", "A profile matches the exact executable path and SHA-256 calculated for the file currently on disk. This does not prove the bytes loaded in process memory. The signer subject is display metadata only. Profiles are saved locally and capped at 128. Profile deletion is not available in this build. No events are intercepted and no action is enforced.", ui.StyleId.none())
     }
 }
-fn draw_about(mut v: ui.View<Msg>) {
+fn draw_about(s: State, mut v: ui.View<Msg>) {
     v.col("about", ui.Box { gap: 12.0 }) { mut v =>
         v.text("title", "About AppIsolation", ui.StyleId.none())
         v.text("version", "Version 0.3.2-dev · one free edition for everyone", ui.StyleId.none())
         v.text("license", "GPL-3.0-or-later · Free and Open Source", ui.StyleId.none())
         v.text("source", "https://github.com/Resetpon/AppIsolation", ui.StyleId.none())
+        v.text("etw-title", "ETW ACCESS DIAGNOSTIC  ·  READ-ONLY", ui.StyleId.none())
+        if s.etw_access.status == 0u32 {
+            v.text("etw-standard-session", if s.etw_access.can_control_standard_session { "Standard ETW session: token membership indicates potential access." } else { "Standard ETW session: required token membership was not detected." }, ui.StyleId.none())
+            v.text("etw-kernel-session", if s.etw_access.can_control_nt_kernel_logger { "NT Kernel Logger: administrator / LocalSystem membership detected." } else { "NT Kernel Logger: administrator / LocalSystem membership not detected." }, ui.StyleId.none())
+            v.text("etw-token-groups", "Token groups: Administrator ${s.etw_access.is_administrator} · Performance Log Users ${s.etw_access.is_performance_log_user} · LocalSystem ${s.etw_access.is_local_system} · LocalService ${s.etw_access.is_local_service} · NetworkService ${s.etw_access.is_network_service}", ui.StyleId.none())
+        } else {
+            v.text("etw-probe-error", "Could not inspect current token membership. Win32 error: ${s.etw_access.win32_error}", ui.StyleId.none())
+        }
+        v.text("etw-limitation", "These are token-membership hints only; provider policy or session ACLs may still deny access. No ETW session is started, no elevation is requested and no group membership is changed.", ui.StyleId.none())
     }
 }
 fn draw(s: State, mut v: ui.View<Msg>) {
@@ -964,7 +1019,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     Page.Applications => draw_applications(s, mut v)
                     Page.Activity => draw_activity(s, mut v)
                     Page.Rules => draw_rules(s, mut v)
-                    Page.About => draw_about(mut v)
+                    Page.About => draw_about(s, mut v)
                 }
             }
         }
@@ -973,11 +1028,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 pub fn main() -> u8 {
     provide { WinProbe, std.sys.Host } {
         let inventory = collect_processes()
+        let etw_access = collect_etw_access()
         let has_snapshot = !inventory.failed
         let settings = load_persisted_settings()
         provide { ui.WindowHost } {
         ui.run("AppIsolation", 980.0, 620.0, State {
             inventory: move inventory,
+            etw_access: move etw_access,
             has_snapshot,
             policy: settings.policy,
             app_profiles: move settings.profiles,
