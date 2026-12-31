@@ -32,6 +32,9 @@ $checks = @(
     @{ Name = 'Requires 64-bit Windows 11 x64'; Passed = ($setup.Contains('Is64BitOperatingSystem') -and $setup.Contains('PROCESSOR_ARCHITECTURE') -and $setup.Contains('BuildNumber')) }
     @{ Name = 'Requires Clang 16 or newer'; Passed = ($setup.Contains('clang version') -and $setup.Contains('$clangMajor -lt 16')) }
     @{ Name = 'Installs the Visual C++ workload'; Passed = $setup.Contains('Microsoft.VisualStudio.Workload.VCTools') }
+    @{ Name = 'Uses the Community C++ workload ID for existing Visual Studio IDE editions'; Passed = ($setup.Contains('Microsoft.VisualStudio.Workload.NativeDesktop') -and $setup.Contains('Microsoft.VisualStudio.Product.BuildTools')) }
+    @{ Name = 'Selects the standalone Build Tools workload ID only for the Build Tools product'; Passed = ($setup.Contains("if ($vsProductId -eq 'Microsoft.VisualStudio.Product.BuildTools')") -and $setup.Contains("$vcWorkloadId = 'Microsoft.VisualStudio.Workload.VCTools'") -and $setup.Contains("$vcWorkloadId = 'Microsoft.VisualStudio.Workload.NativeDesktop'")) }
+    @{ Name = 'Verifies the same product-specific C++ workload after modification'; Passed = ($setup.Contains('-requires $vcWorkloadId -property installationPath') -and $setup.Contains('required C++ workload')) }
     @{ Name = 'Does not pass unsupported --wait to Visual Studio Installer setup.exe'; Passed = ($setup -notmatch "(?m)^\s*'--wait'\s*,?\s*$") }
     @{ Name = 'Runs Visual Studio Installer modify synchronously and checks its exit code'; Passed = ($setup.Contains('& $setupExe @vsArguments') -and $setup.Contains('Visual Studio Installer failed with exit code')) }
     @{ Name = 'Installs Windows 11 SDK 26100'; Passed = $setup.Contains('Microsoft.VisualStudio.Component.Windows11SDK.26100') }
