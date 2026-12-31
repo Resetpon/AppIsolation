@@ -15,6 +15,9 @@
 #define AI_NTSTATUS_INVALID_PARAMETER ((NTSTATUS)0xC000000Du)
 #define AI_NTSTATUS_NO_MEMORY ((NTSTATUS)0xC0000017u)
 
+/* softpub.h exposes this action ID as a GUID initializer macro, not an expression. */
+static GUID AI_WINTRUST_ACTION_GENERIC_VERIFY_V2 = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+
 _Static_assert(sizeof(WCHAR) == sizeof(uint16_t), "Windows WCHAR must be 16 bits");
 
 static void ai_write_sha256_hex(const UCHAR digest[AI_SHA256_BYTES], uint16_t output[AI_FILE_SHA256_HEX_UNITS]) {
@@ -29,7 +32,7 @@ static void ai_write_sha256_hex(const UCHAR digest[AI_SHA256_BYTES], uint16_t ou
 static void ai_close_signature_state(WINTRUST_DATA *trust_data) {
     trust_data->dwStateAction = WTD_STATEACTION_CLOSE;
     (void)WinVerifyTrust((HWND)INVALID_HANDLE_VALUE,
-        (GUID *)&WINTRUST_ACTION_GENERIC_VERIFY_V2, trust_data);
+        &AI_WINTRUST_ACTION_GENERIC_VERIFY_V2, trust_data);
 }
 
 
@@ -397,7 +400,7 @@ uint32_t ai_file_inspect(
 
     const LONG trust_result = WinVerifyTrust(
         (HWND)INVALID_HANDLE_VALUE,
-        (GUID *)&WINTRUST_ACTION_GENERIC_VERIFY_V2,
+        &AI_WINTRUST_ACTION_GENERIC_VERIFY_V2,
         &trust_data
     );
     *signature_error = (uint32_t)trust_result;

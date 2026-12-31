@@ -576,7 +576,7 @@ static void test_process_diff(void) {
         events, AI_PROCESS_EVENT_MAX, &dropped) == 0u);
     set_diff_record(&same_pid_previous, 7u, 1u, 10u, "same.exe");
     set_diff_record(&same_pid_current, 7u, 1u, 20u, "same.exe");
-    assert(ai_process_diff(&same_pid_previous, 1u, &same_pid_current, 1u,
+    assert(ai_process_diff(&same_pid_previous, 1u, 1u, &same_pid_current, 1u, 1u,
         events, AI_PROCESS_EVENT_MAX, &dropped) == 2u);
 
     reset();
