@@ -31,7 +31,7 @@ ai_source_lifecycle_status ai_source_lifecycle_init(ai_source_lifecycle *lifecyc
 ai_source_lifecycle_status ai_source_lifecycle_start(ai_source_lifecycle *lifecycle) {
     if (lifecycle == NULL) return AI_SOURCE_LIFECYCLE_INVALID_ARGUMENT;
     if (!ai_source_state_is_valid(lifecycle->state)
-        || (lifecycle->state != AI_SOURCE_DISABLED && lifecycle->state != AI_SOURCE_FAILED)) {
+        || lifecycle->state != AI_SOURCE_DISABLED) {
         return AI_SOURCE_LIFECYCLE_INVALID_TRANSITION;
     }
     if (lifecycle->generation == UINT64_MAX) {
