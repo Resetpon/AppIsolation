@@ -60,6 +60,15 @@ PIPELINE_OUT="${TMPDIR:-/tmp}/appisolation-observed-event-pipeline-tests"
   -o "$PIPELINE_OUT"
 "$PIPELINE_OUT"
 
+WMI_EVENT_OUT="${TMPDIR:-/tmp}/appisolation-wmi-process-event-tests"
+"$CC_BIN" \
+  -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+  -I"$ROOT/native" \
+  "$ROOT/native/wmi_process_event.c" \
+  "$ROOT/tests/native/wmi_process_event_tests.c" \
+  -o "$WMI_EVENT_OUT"
+"$WMI_EVENT_OUT"
+
 ETW_OUT="${TMPDIR:-/tmp}/appisolation-etw-access-probe-tests"
 "$CC_BIN" \
   -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
