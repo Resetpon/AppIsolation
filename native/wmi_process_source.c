@@ -419,17 +419,17 @@ static HRESULT ai_wmi_poll_one(
 static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
     ai_wmi_process_source_context *context =
         (ai_wmi_process_source_context *)parameter;
+    IWbemLocator *locator = NULL;
+    IWbemServices *services = NULL;
+    IEnumWbemClassObject *start_enumerator = NULL;
+    IEnumWbemClassObject *stop_enumerator = NULL;
+
     HRESULT result = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(result)) {
         ai_wmi_source_store_failure(context, result, AI_SOURCE_FAILED);
         return 1u;
     }
     if (ai_wmi_stop_requested(context)) goto cleanup;
-
-    IWbemLocator *locator = NULL;
-    IWbemServices *services = NULL;
-    IEnumWbemClassObject *start_enumerator = NULL;
-    IEnumWbemClassObject *stop_enumerator = NULL;
 
     result = CoCreateInstance(
         &CLSID_WbemLocator,
