@@ -43,6 +43,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Add a repeatable PowerShell 5.1 preflight script for WMI process-start/stop subscriptions.
 - [x] Include the native source lifecycle state machine in the Windows build and parse project PowerShell scripts in Windows CI.
 - [x] Implement an opt-in WMI process start/stop worker with a dedicated COM MTA thread, bounded `Next` timeout, separate SPSC queue, status/loss counters and explicit joined shutdown.
+- [x] Add a non-elevated manual Windows smoke harness that builds against the native worker and verifies start/stop records for a child PID; compile it in Windows CI.
 - [ ] Execute and verify WMI process start/stop notifications under a standard Windows 11 standard-user account; test rapid process churn, loss and retryable shutdown.
 - [x] Add an opaque C-owned event-pipeline handle API, matching Blood FFI declarations and a 200,000-record concurrent bridge stress test without exposing native atomic/pointer internals.
 - [x] Connect the Blood Activity flow to bounded native batch transfer for manual process-snapshot deltas (no variable payload); keep the original display history alongside the normalized records.
