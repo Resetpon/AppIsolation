@@ -107,6 +107,9 @@ static void test_duplicate_pid_is_ambiguous(void) {
 
 static void test_all_supported_event_sources_correlate(void) {
     ai_process_record row = make_row(900u, 900001u, AI_PROCESS_IDENTITY_CAPTURED);
+    ai_observed_event snapshot = make_event(900u, 900001u);
+    snapshot.source = AI_EVENT_SOURCE_PROCESS_SNAPSHOT;
+
     ai_observed_event file = make_event(900u, 900001u);
     file.kind = AI_EVENT_FILE_WRITE;
     file.source = AI_EVENT_SOURCE_FILE_ETW;
@@ -126,6 +129,8 @@ static void test_all_supported_event_sources_correlate(void) {
     network.payload_length = (uint32_t)sizeof(ai_observed_network_payload_v1);
 
     size_t index = SIZE_MAX;
+    assert(ai_process_correlate_event(&snapshot, &row, 1u, &index) == AI_PROCESS_CORRELATION_VERIFIED);
+    assert(index == 0u);
     assert(ai_process_correlate_event(&file, &row, 1u, &index) == AI_PROCESS_CORRELATION_VERIFIED);
     assert(index == 0u);
     assert(ai_process_correlate_event(&registry, &row, 1u, &index) == AI_PROCESS_CORRELATION_VERIFIED);
