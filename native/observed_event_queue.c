@@ -6,6 +6,7 @@
 _Static_assert(sizeof(ai_observed_event) == 88u, "ai_observed_event ABI layout changed");
 _Static_assert(sizeof(ai_observed_network_payload_v1) == 44u, "network payload ABI layout changed");
 _Static_assert(sizeof(ai_event_queue_slot) == 8u, "queue slot ABI layout changed");
+_Static_assert(sizeof(ai_event_queue_metrics) == 56u, "queue metrics ABI layout changed");
 
 static int ai_event_is_process_kind(uint16_t kind) {
     return kind == AI_EVENT_PROCESS_START || kind == AI_EVENT_PROCESS_STOP;
