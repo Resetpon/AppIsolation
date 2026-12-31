@@ -34,7 +34,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Document normalized event contract, source lifecycle, process-instance correlation, bounded ingestion, loss reporting, privacy limits and staged rollout.
 - [x] Add a versioned, pointer-free native event header and typed validation for process, file, registry and network event payloads.
 - [x] Add a caller-allocated SPSC ring queue bounded by 4,096 records and 8 MiB, with per-source/session sequence checks and drop/high-water counters.
-- [x] Add portable C tests for event validation, UTF-16 path handling, network payloads, byte/count bounds, wraparound and retry after a too-small pop buffer.
+- [x] Add portable C tests for event validation, UTF-16 path handling, network payloads, byte/count bounds, wraparound and retry after a too-small pop buffer.\n- [x] Add native batch dequeue with ordered payload concatenation and retry-safe partial batches.\n- [x] Add an Ubuntu pthread SPSC stress test covering 200,000 records and concurrent metrics reads.
 - [x] Add conservative process-instance correlation against a bounded snapshot, including PID-reuse rejection and explicit best-effort attribution.
 - [x] Add a bounded native batch-dequeue ABI with ordered payload concatenation and retry-safe partial batches.\n- [ ] Add normalized-event batch transfer into Blood.
 - [ ] Add opt-in ETW process lifecycle adapter and snapshot reconciliation.
