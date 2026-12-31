@@ -41,6 +41,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Document ETW session permissions, the NT Kernel Logger restriction and a WMI alternative for non-elevated users.
 - [x] Add read-only current-token membership diagnostics for Administrators, Performance Log Users and service identities; no elevation or group changes.
 - [x] Add a repeatable PowerShell 5.1 preflight script for WMI process-start/stop subscriptions.
+- [x] Include the native source lifecycle state machine in the Windows build and parse project PowerShell scripts in Windows CI.
 - [ ] Execute and verify WMI process start/stop notifications under a standard Windows 11 standard-user account.
 - [ ] Add normalized-event batch transfer into Blood.
 - [ ] Add opt-in ETW process lifecycle adapter only for already-authorized tokens, with snapshot reconciliation.
