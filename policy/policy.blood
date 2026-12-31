@@ -19,7 +19,7 @@ pub enum Decision {
     Block,
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub struct Policy {
     pub observe_file_reads: bool = true,
     pub allow_network: bool = false,

@@ -17,3 +17,16 @@ The shim does not validate the Windows SDK ABI, Windows linker behavior or live 
 The Windows GitHub Actions job installs Blood and runs blood check, blood test, blood lint and blood build --dev appisolation.main -o dist\\AppIsolation.exe.
 
 A successful workflow is required before treating a commit as build-verified. Static review and portable C tests are not substitutes for this job.
+
+## Local settings persistence
+
+The Blood test suite also exercises the typed settings codec and in-memory filesystem path used by the application:
+
+- JSON round-trip of global policy and per-application profiles.
+- Schema-version, SHA-256 format, profile-count and duplicate-identity validation.
+- Saving a valid primary file and rotating the previous validated contents to the backup.
+- Recovery from a valid backup when the primary file is malformed.
+- Saving recovered values without rotating corrupt primary bytes over the known-good backup.
+- Returning to safe defaults when both primary and backup are invalid, without deleting either source file.
+
+The settings reader is bounded to 1 MiB and rejects non-regular files and final-component symlinks. These are unit-level MemFs tests; they do not replace a separate runtime test on a real Windows user profile directory.

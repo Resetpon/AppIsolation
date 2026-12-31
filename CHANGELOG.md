@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2-dev — Durable local settings and recovery
+
+- Persist global policy defaults and up to 128 application profiles under the current user's local application-data directory.
+- Use a bounded 1 MiB no-follow regular-file JSON read and schema-version/profile-identity validation.
+- Write settings atomically and durably through the Blood filesystem service.
+- Rotate only a validated primary file into the last-known-good backup; abort the primary save if backup rotation fails.
+- Recover from a validated backup without modifying source files; reject unsupported schemas and malformed/duplicate profiles.
+- Save immediately after policy/profile changes and expose load/save/recovery status in Rules.
+- Add JSON round-trip, schema/hash/duplicate validation and MemFs backup-recovery regression tests.
+
 ## 0.3.1-dev — Session-only application policy profiles
 
 - Add up to 128 in-memory application policy profiles.
