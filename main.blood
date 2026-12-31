@@ -1227,7 +1227,7 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         }
         if s.refresh_failed { v.text("refresh-error", "The latest refresh was not accepted; the previous comparison baseline was retained.", ui.StyleId.none()) }
         if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
-        if s.events.len() == 0u64 && s.wmi_events.len() == 0u64 {
+        if s.events.len() == 0u64 {
             if s.event_capture_failed {
                 v.text("empty", "No event records were added because the latest comparison failed.", ui.StyleId.none())
             } else if s.compared_snapshots == 0u64 {
