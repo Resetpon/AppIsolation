@@ -2,6 +2,7 @@
 
 #include "observed_event_pipeline.h"
 #include "wmi_process_source.h"
+#include "source_lifecycle.h"
 
 #include <windows.h>
 
