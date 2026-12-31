@@ -6,6 +6,8 @@
 #define AI_PROCESS_PATH_UNITS 2048u
 #define AI_PROCESS_MAX_ROWS 512u
 #define AI_PROCESS_EVENT_MAX 1024u
+#define AI_PROCESS_IDENTITY_UNAVAILABLE 0u
+#define AI_PROCESS_IDENTITY_CAPTURED 1u
 typedef struct ai_process_record {
     uint32_t pid;
     uint32_t parent_pid;

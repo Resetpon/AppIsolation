@@ -514,10 +514,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         }
     }
 }
-pub fn main() -> u8 needs { WinProbe } {
-    let inventory = collect_processes()
-    let has_snapshot = !inventory.failed
-    provide { ui.WindowHost } {
+pub fn main() -> u8 {
+    provide { WinProbe } {
+        let inventory = collect_processes()
+        let has_snapshot = !inventory.failed
+        provide { ui.WindowHost } {
         ui.run("AppIsolation", 980.0, 620.0, State { inventory: move inventory, has_snapshot, active_page: Page.Overview }, draw,
             |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
                 match move msg {
@@ -566,5 +567,6 @@ pub fn main() -> u8 needs { WinProbe } {
                 }
                 move cmds
             })
+        }
     }
 }

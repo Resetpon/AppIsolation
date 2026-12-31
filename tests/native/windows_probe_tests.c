@@ -557,7 +557,7 @@ static void test_process_diff(void) {
     assert(ai_process_diff(&same_pid_previous, 1u, 1u, &same_pid_current, 1u, 1u,
         events, AI_PROCESS_EVENT_MAX, &dropped) == 0u);
     set_diff_record(&same_pid_current, 42u, 1u, 0u, "renamed.exe");
-    count = ai_process_diff(&same_pid_previous, 1u, &same_pid_current, 1u,
+    count = ai_process_diff(&same_pid_previous, 1u, 1u, &same_pid_current, 1u, 1u,
         events, AI_PROCESS_EVENT_MAX, &dropped);
     assert(count == 2u);
     assert(events[0].type == AI_PROCESS_EVENT_EXITED);
