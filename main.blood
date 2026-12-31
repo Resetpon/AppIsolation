@@ -90,6 +90,13 @@ struct ProcessEventHistory {
     rows: Vec<ProcessEvent> = [],
     pruned: u64 = 0u64,
 }
+struct WmiEventBatch {
+    normalized_rows: Vec<ObservedEvent> = [],
+    display_rows: Vec<ProcessEvent> = [],
+    stored: u64 = 0u64,
+    batches: u64 = 0u64,
+    status: u32 = 0u32,
+}
 struct NormalizedEventHistory {
     rows: Vec<ObservedEvent> = [],
     pruned: u64 = 0u64,
@@ -170,6 +177,13 @@ extern service EventPipeline {
     fn push(handle: u64, event: [ObservedEvent], payload: [u8], payload_length: u64) -> u32 = "ai_event_pipeline_push"
     fn pop_batch(handle: u64, mut events: [ObservedEvent], event_capacity: u64, mut payload_storage: [u8], payload_capacity: u64, mut event_count: u64, mut payload_bytes: u64) -> u32 = "ai_event_pipeline_pop_batch"
     fn get_metrics(handle: u64, mut metrics: [ObservedEventQueueMetrics]) -> u32 = "ai_event_pipeline_get_metrics"
+    fn get_identity(handle: u64, mut source: u32, mut source_session_id: u64) -> u32 = "ai_event_pipeline_get_identity"
+}
+
+extern service WmiProcessSource {
+    fn start(queue_handle: u64, mut source_handle: u64, mut win32_error: u32, mut hresult: i32) -> u32 = "ai_wmi_process_source_start"
+    fn get_status(source_handle: u64, mut state: u32, mut win32_error: u32, mut hresult: i32, mut events_seen: u64, mut malformed_events: u64, mut queue_dropped: u64, mut last_queue_status: u32) -> u32 = "ai_wmi_process_source_get_status"
+    fn stop(source_handle: u64, timeout_ms: u32, mut win32_error: u32, mut hresult: i32) -> u32 = "ai_wmi_process_source_stop"
 }
 
 extern service WinProbe {
@@ -180,6 +194,7 @@ extern service WinProbe {
     fn process_inspect(pid: u32, expected_name: [u16], expected_creation_time_100ns: u64, mut path: [u16], mut creation_time_100ns: u64, mut win32_error: u32) -> u32 = "ai_process_inspect"
     fn file_inspect(path: [u16], mut sha256_hex: [u16], mut file_size: u64, mut signature_status: u32, mut signature_error: u32, mut win32_error: u32, mut crypto_error: u32, mut signer_subject: [u16], mut signer_issuer: [u16], mut certificate_sha256_hex: [u16], mut signing_time_utc: [u16], mut signer_metadata_status: u32, mut signer_metadata_error: u32) -> u32 = "ai_file_inspect"
     fn etw_access_probe(mut is_administrator: u32, mut is_performance_log_user: u32, mut is_local_system: u32, mut is_local_service: u32, mut is_network_service: u32, mut can_control_standard_session: u32, mut can_control_nt_kernel_logger: u32, mut win32_error: u32) -> u32 = "ai_etw_access_probe"
+    fn format_utc_filetime(utc_filetime_100ns: u64, mut output: [u16]) -> u32 = "ai_format_utc_filetime"
 }
 
 @derive(Copy, Eq)
@@ -190,6 +205,7 @@ enum Msg {
     ToggleReadObservation, ToggleNetworkAllow, ToggleNetworkBlock,
     ToggleFileWriteBlock, ToggleRegistryWriteBlock, ToggleChildProcessBlock,
     ResetPolicy, CreateOrSelectProfile, SelectAppProfile(u64), UseGlobalPolicy,
+    StartWmiSource, StopWmiSource,
 }
 
 struct State {
@@ -206,6 +222,20 @@ struct State {
     normalized_pipeline_batches: u64 = 0u64,
     normalized_pipeline_failures: u64 = 0u64,
     normalized_pipeline_last_status: u32 = 0u32,
+    wmi_source_handle: u64 = 0u64,
+    wmi_queue_handle: u64 = 0u64,
+    wmi_session_counter: u64 = 0u64,
+    wmi_source_state: u32 = 0u32,
+    wmi_start_stop_status: u32 = 0u32,
+    wmi_win32_error: u32 = 0u32,
+    wmi_hresult: i32 = 0i32,
+    wmi_events_seen: u64 = 0u64,
+    wmi_malformed_events: u64 = 0u64,
+    wmi_queue_dropped: u64 = 0u64,
+    wmi_last_queue_status: u32 = 0u32,
+    wmi_events: Vec<ProcessEvent> = [],
+    wmi_event_total: u64 = 0u64,
+    wmi_event_history_pruned: u64 = 0u64,
     compared_snapshots: u64 = 0u64,
     has_snapshot: bool = false,
     refresh_failed: bool = false,
