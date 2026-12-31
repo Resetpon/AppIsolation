@@ -114,7 +114,7 @@ try {
                 'modify', '--installPath', $anyVsInstall,
                 '--add', 'Microsoft.VisualStudio.Workload.VCTools',
                 '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100',
-                '--includeRecommended', '--quiet', '--wait', '--norestart'
+                '--includeRecommended', '--quiet', '--norestart'
             )
             & $setupExe @vsArguments
             if ($LASTEXITCODE -ne 0) {
@@ -233,7 +233,7 @@ try {
         $vsArguments = @(
             'modify', '--installPath', $vcInstall,
             '--add', $sdkComponent,
-            '--quiet', '--wait', '--norestart'
+            '--quiet', '--norestart'
         )
         & $setupExe @vsArguments
         if ($LASTEXITCODE -ne 0) {
