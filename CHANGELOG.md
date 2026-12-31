@@ -5,6 +5,7 @@
 - Default the canonical Windows build script to Blood's `generic` CPU target when `BLOOD_CPU` is unset, avoiding host-specific instruction selection on older or less common CPUs.
 - Preserve an explicitly configured `BLOOD_CPU` override and restore the process environment after the build, including on failure.
 - Extend Windows setup contract tests for the default, override and environment-restoration behavior.
+- Correct the PowerShell contract assertion so the literal `$null` token is checked without variable interpolation.
 
 ## Unreleased — Windows setup and diagnostic bundle
 
