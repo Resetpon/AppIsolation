@@ -35,7 +35,7 @@ The process list contains executable basenames only. Command lines, extended sig
 6. Network policy integration.
 7. Threat modelling and independent security review.
 
-See docs/ROADMAP.md, docs/SECURITY_MODEL.md, docs/WINDOWS_SECURITY_PRIMITIVES.md, docs/TESTING.md and [docs/EVENT_COLLECTION_ARCHITECTURE.md](docs/EVENT_COLLECTION_ARCHITECTURE.md). The event queue is a tested native primitive only; it is not linked into the application and no event source adapters are implemented yet.
+See docs/ROADMAP.md, docs/SECURITY_MODEL.md, docs/WINDOWS_SECURITY_PRIMITIVES.md, docs/TESTING.md and [docs/EVENT_COLLECTION_ARCHITECTURE.md](docs/EVENT_COLLECTION_ARCHITECTURE.md). The event queue and correlation helper are compiled into the Windows target but are not called by the Blood UI; no event source adapters or live event pipeline are implemented yet.
 
 ## Technology and build
 
