@@ -47,6 +47,8 @@ The shim does not validate the Windows SDK ABI, Windows linker behavior or live 
 
 ## Windows integration checks
 
+Before Blood checks and builds, the Windows script runs `scripts/test-powershell.ps1`, which parses every `scripts/*.ps1` file with the PowerShell language parser. This catches syntax errors but does not execute the WMI diagnostic or validate WMI permissions.
+
 The Windows GitHub Actions job installs Blood and runs blood check, blood test, blood lint and blood build --dev appisolation.main -o dist\\AppIsolation.exe.
 
 A successful workflow is required before treating a commit as build-verified. Static review and portable C tests are not substitutes for this job.
