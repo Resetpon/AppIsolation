@@ -45,7 +45,13 @@ static void *producer_main(void *opaque) {
             const ai_event_queue_status status = ai_event_pipeline_push(
                 context->handle, &event, NULL, 0u
             );
-            if (status == AI_EVENT_QUEUE_OK) break;
+            if (status == AI_EVENT_QUEUE_OK) {
+                if (event_count != 1u || payload_bytes != 0u) {
+                    atomic_store_explicit(&context->failed, true, memory_order_release);
+                    return NULL;
+                }
+                break;
+            }
             if (status != AI_EVENT_QUEUE_FULL) {
                 atomic_store_explicit(&context->failed, true, memory_order_release);
                 return NULL;
