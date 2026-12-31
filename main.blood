@@ -985,7 +985,11 @@ fn draw_about(s: State, mut v: ui.View<Msg>) {
         if s.etw_access.status == 0u32 {
             v.text("etw-standard-session", if s.etw_access.can_control_standard_session { "Standard ETW session: token membership indicates potential access." } else { "Standard ETW session: required token membership was not detected." }, ui.StyleId.none())
             v.text("etw-kernel-session", if s.etw_access.can_control_nt_kernel_logger { "NT Kernel Logger: administrator / LocalSystem membership detected." } else { "NT Kernel Logger: administrator / LocalSystem membership not detected." }, ui.StyleId.none())
-            v.text("etw-token-groups", "Token groups: Administrator ${s.etw_access.is_administrator} · Performance Log Users ${s.etw_access.is_performance_log_user} · LocalSystem ${s.etw_access.is_local_system} · LocalService ${s.etw_access.is_local_service} · NetworkService ${s.etw_access.is_network_service}", ui.StyleId.none())
+            v.text("etw-admin-membership", if s.etw_access.is_administrator { "Administrator group: detected" } else { "Administrator group: not detected" }, ui.StyleId.none())
+            v.text("etw-perf-membership", if s.etw_access.is_performance_log_user { "Performance Log Users: detected" } else { "Performance Log Users: not detected" }, ui.StyleId.none())
+            v.text("etw-system-membership", if s.etw_access.is_local_system { "LocalSystem identity: detected" } else { "LocalSystem identity: not detected" }, ui.StyleId.none())
+            v.text("etw-local-service-membership", if s.etw_access.is_local_service { "LocalService identity: detected" } else { "LocalService identity: not detected" }, ui.StyleId.none())
+            v.text("etw-network-service-membership", if s.etw_access.is_network_service { "NetworkService identity: detected" } else { "NetworkService identity: not detected" }, ui.StyleId.none())
         } else {
             v.text("etw-probe-error", "Could not inspect current token membership. Win32 error: ${s.etw_access.win32_error}", ui.StyleId.none())
         }
