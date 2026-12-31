@@ -86,6 +86,9 @@ static void test_round_trip_and_metrics(void) {
 
     assert(ai_event_pipeline_destroy(handle) == AI_EVENT_PIPELINE_OK);
     assert(ai_event_pipeline_destroy(handle) == AI_EVENT_PIPELINE_INVALID_HANDLE);
+    assert(ai_event_pipeline_get_metrics(handle, &metrics) == AI_EVENT_PIPELINE_INVALID_HANDLE);
+    assert(metrics.queued_records == 0u);
+    assert(ai_event_pipeline_push(handle, &event, NULL, 0u) == AI_EVENT_QUEUE_INVALID_ARGUMENT);
 }
 
 static void test_context_limit_and_capacity_recovery(void) {
