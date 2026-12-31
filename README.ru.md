@@ -64,9 +64,9 @@ Set-Location $repo
 После сборки приложение находится в `dist\AppIsolation.exe`. Для проверки реального WMI worker открой **обычную, не запущенную от администратора** PowerShell-консоль:
 
 ```powershell
-cd $HOME\\AppIsolation
-.\\scripts\\test-wmi-process-source.ps1
-.\\scripts\\collect-support-bundle.ps1
+cd $HOME\AppIsolation
+.\scripts\test-wmi-process-source.ps1
+.\scripts\collect-support-bundle.ps1
 ```
 
 Последняя команда создаст `diagnostics\AppIsolation-support-*.zip` с версиями инструментов, ревизией Git, журналом сборки и JSON-результатом WMI smoke-test. Передавай этот ZIP в ChatGPT для анализа. Он не содержит исходников проекта, исполняемого файла, переменных окружения или токенов; пути профиля пользователя в журнале редактируются.
