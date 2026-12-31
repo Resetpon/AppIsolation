@@ -238,7 +238,7 @@ fn default_settings_load(status: u32, message: str) -> PersistedSettingsLoad {
         policy: appisolation.policy.Policy {},
         profiles: [],
         status,
-        message,
+        message: message.clone(),
     }
 }
 
