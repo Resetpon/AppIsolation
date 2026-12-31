@@ -1,5 +1,6 @@
 #include "source_lifecycle.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 static int ai_source_state_is_valid(uint32_t state) {
