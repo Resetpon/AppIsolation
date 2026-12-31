@@ -188,7 +188,7 @@ uint32_t ai_format_utc_filetime(uint64_t utc_filetime_100ns, uint16_t output[25]
     file_time.dwLowDateTime = (DWORD)(utc_filetime_100ns & 0xFFFFFFFFu);
     file_time.dwHighDateTime = (DWORD)(utc_filetime_100ns >> 32u);
     ai_format_event_detection_time(&file_time, output);
-    return output[23] == 0u ? 2u : 0u;
+    return output[22] == (uint16_t)'C' && output[23] == 0u ? 0u : 2u;
 }
 
 static void ai_emit_process_event(
