@@ -31,6 +31,29 @@ static uint64_t create_test_pipeline(uint32_t *status_out) {
     );
 }
 
+static uint64_t create_file_test_pipeline(uint32_t *status_out) {
+    return ai_event_pipeline_create(
+        AI_EVENT_SOURCE_FILE_ETW, TEST_SESSION + 1u, 8u, 1024u, status_out
+    );
+}
+
+static ai_observed_event make_file_event(uint64_t sequence, size_t payload_length) {
+    ai_observed_event event;
+    memset(&event, 0, sizeof(event));
+    event.schema_version = AI_OBSERVED_EVENT_SCHEMA_VERSION;
+    event.kind = AI_EVENT_FILE_WRITE;
+    event.source = AI_EVENT_SOURCE_FILE_ETW;
+    event.source_session_id = TEST_SESSION + 1u;
+    event.source_sequence = sequence;
+    event.observed_utc_100ns = 133801234560000000ULL + sequence;
+    event.observed_qpc = 70000u + sequence;
+    event.pid = 2200u;
+    event.attribution = AI_EVENT_ATTRIBUTION_BEST_EFFORT;
+    event.payload_type = AI_EVENT_PAYLOAD_UTF16_PATH;
+    event.payload_length = (uint32_t)payload_length;
+    return event;
+}
+
 static void test_invalid_create_and_handle(void) {
     uint32_t status = 99u;
     assert(ai_event_pipeline_create(
@@ -51,6 +74,11 @@ static void test_invalid_create_and_handle(void) {
     assert(ai_event_pipeline_create(
         AI_EVENT_SOURCE_PROCESS_ETW, TEST_SESSION, 8u, 1024u, NULL
     ) == 0u);
+
+    assert(ai_event_pipeline_create(
+        999u, TEST_SESSION, 8u, 1024u, &status
+    ) == 0u);
+    assert(status == AI_EVENT_PIPELINE_QUEUE_INIT_FAILED);
 
     ai_event_queue_metrics metrics;
     assert(ai_event_pipeline_get_metrics(0u, &metrics) == AI_EVENT_PIPELINE_INVALID_HANDLE);
@@ -91,6 +119,43 @@ static void test_round_trip_and_metrics(void) {
     assert(ai_event_pipeline_push(handle, &event, NULL, 0u) == AI_EVENT_QUEUE_INVALID_ARGUMENT);
 }
 
+
+static void test_payload_batch_retry_through_bridge(void) {
+    uint32_t status = 99u;
+    const uint64_t handle = create_file_test_pipeline(&status);
+    assert(handle != 0u && status == AI_EVENT_PIPELINE_OK);
+
+    const uint8_t path[] = {'C', 0, ':', 0, '\\', 0, 'a', 0};
+    ai_observed_event event = make_file_event(1u, sizeof(path));
+    assert(ai_event_pipeline_push(handle, &event, path, sizeof(path)) == AI_EVENT_QUEUE_OK);
+
+    ai_observed_event output[2];
+    uint8_t too_small[2] = {0};
+    size_t event_count = 99u;
+    size_t payload_bytes = 99u;
+    assert(ai_event_pipeline_pop_batch(
+        handle, output, 2u, too_small, sizeof(too_small),
+        &event_count, &payload_bytes
+    ) == AI_EVENT_QUEUE_BUFFER_TOO_SMALL);
+    assert(event_count == 0u && payload_bytes == 0u);
+
+    ai_event_queue_metrics metrics;
+    assert(ai_event_pipeline_get_metrics(handle, &metrics) == AI_EVENT_PIPELINE_OK);
+    assert(metrics.queued_records == 1u);
+
+    uint8_t full_payload[sizeof(path)] = {0};
+    assert(ai_event_pipeline_pop_batch(
+        handle, output, 2u, full_payload, sizeof(full_payload),
+        &event_count, &payload_bytes
+    ) == AI_EVENT_QUEUE_OK);
+    assert(event_count == 1u && payload_bytes == sizeof(path));
+    assert(output[0].kind == AI_EVENT_FILE_WRITE);
+    assert(output[0].payload_length == sizeof(path));
+    assert(memcmp(full_payload, path, sizeof(path)) == 0);
+
+    assert(ai_event_pipeline_destroy(handle) == AI_EVENT_PIPELINE_OK);
+}
+
 static void test_context_limit_and_capacity_recovery(void) {
     uint64_t handles[AI_EVENT_PIPELINE_MAX_CONTEXTS];
     uint32_t status = 0u;
@@ -115,6 +180,7 @@ static void test_context_limit_and_capacity_recovery(void) {
 int main(void) {
     test_invalid_create_and_handle();
     test_round_trip_and_metrics();
+    test_payload_batch_retry_through_bridge();
     test_context_limit_and_capacity_recovery();
     puts("Observed-event pipeline bridge tests passed.");
     return 0;
