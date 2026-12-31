@@ -40,7 +40,8 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Add conservative process-instance correlation against a bounded snapshot, including PID-reuse rejection, event-header validation and explicit best-effort attribution.
 - [x] Document ETW session permissions, the NT Kernel Logger restriction and a WMI alternative for non-elevated users.
 - [x] Add read-only current-token membership diagnostics for Administrators, Performance Log Users and service identities; no elevation or group changes.
-- [ ] Verify WMI process start/stop notifications under a standard Windows 11 user account.
+- [x] Add a repeatable PowerShell 5.1 preflight script for WMI process-start/stop subscriptions.
+- [ ] Execute and verify WMI process start/stop notifications under a standard Windows 11 standard-user account.
 - [ ] Add normalized-event batch transfer into Blood.
 - [ ] Add opt-in ETW process lifecycle adapter only for already-authorized tokens, with snapshot reconciliation.
 - [ ] Add independent file and registry sources with explicit coverage and privilege limitations.
