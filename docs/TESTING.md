@@ -24,6 +24,8 @@ The observed-event queue suite compiles without the Win32 shim. It covers:
 
 The queue is a caller-allocated, allocation-free SPSC primitive: exactly one producer and one consumer must use a queue, and a separate queue is required for each source/session. Initialization checks that the target provides lock-free 64-bit atomics and rejects unsupported targets. The portable suite validates deterministic queue behavior but is not a concurrent stress test and does not establish Windows ETW callback behavior or end-to-end integration with Blood.
 
+The process-event correlation suite compiles without the Win32 shim. It covers exact PID + creation-time matches, PID reuse rejection, missing PID, zero PID, duplicate PID ambiguity, missing identity with best-effort attribution and invalid arguments. It does not test a time-window cache, out-of-order lifecycle reconciliation or live ETW data because those components do not exist yet. Best-effort matches must not be treated as durable application identity.
+
 The shim does not validate the Windows SDK ABI, Windows linker behavior or live Windows runtime behavior.
 
 ## Windows integration checks
