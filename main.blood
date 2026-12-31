@@ -361,7 +361,7 @@ fn default_settings_load(status: u32, message: str) -> PersistedSettingsLoad {
 /// Neither source is modified during recovery.
 fn load_saved_settings_from_paths(primary_path: str, backup_path: str) -> PersistedSettingsLoad needs { std.sys.Fs } {
     let primary_exists = try { std.sys.Fs.exists(primary_path)? } catch { std.sys.IoError { .. } => true }
-    let backup_exists = try { std.sys.Fs.exists(backup_path)? } catch { _ => true }
+    let backup_exists = try { std.sys.Fs.exists(backup_path)? } catch { std.sys.IoError { .. } => true }
     match read_saved_settings_file(primary_path) {
         .Some((saved, _original)) => {
             return PersistedSettingsLoad {
@@ -432,7 +432,7 @@ fn save_settings_to_paths(
                 std.sys.Fs.write(backup_path, previous_bytes)?
                 true
             } catch {
-                _ => false,
+                std.sys.IoError { .. } => false,
             }
             if !backup_saved { return false }
         }
@@ -442,7 +442,7 @@ fn save_settings_to_paths(
         std.sys.Fs.write(primary_path, std.bytes.of_str(encoded))?
         true
     } catch {
-        _ => false,
+        std.sys.IoError { .. } => false,
     }
 }
 
