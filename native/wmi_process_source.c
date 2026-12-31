@@ -330,7 +330,7 @@ static int ai_wmi_process_object(
         (void)atomic_fetch_add_explicit(
             &context->malformed_events, 1u, memory_order_relaxed
         );
-        ai_wmi_source_mark_degraded(context, 0u, S_OK, normalize_status);
+        ai_wmi_source_mark_degraded(context, 0u, S_OK, 0u);
         return 0;
     }
 
@@ -460,7 +460,7 @@ static DWORD WINAPI ai_wmi_process_source_worker(LPVOID parameter) {
             context, start_enumerator, AI_EVENT_PROCESS_START
         );
         if (FAILED(result)) {
-            ai_wmi_source_store_failure(context, result, AI_SOURCE_DEGRADED);
+            ai_wmi_source_store_failure(context, result, AI_SOURCE_FAILED);
             break;
         }
         if (WaitForSingleObject(context->stop_event, 0u) != WAIT_TIMEOUT) break;
