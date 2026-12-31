@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 function Get-EventPropertyValue {
     param(
         [Parameter(Mandatory = $true)]
-        [System.Management.ManagementBaseObject]$EventObject,
+        [object]$EventObject,
         [Parameter(Mandatory = $true)]
         [string]$Name
     )
@@ -23,7 +23,7 @@ function Get-EventPropertyValue {
 function Wait-ForMatchingProcessEvent {
     param(
         [Parameter(Mandatory = $true)]
-        [System.Management.ManagementEventWatcher]$Watcher,
+        [object]$Watcher,
         [Parameter(Mandatory = $true)]
         [uint32]$ExpectedProcessId,
         [Parameter(Mandatory = $true)]
@@ -110,7 +110,10 @@ try {
     $child = [System.Diagnostics.Process]::Start($processInfo)
     if ($null -eq $child) { throw 'Could not start the short-lived test process.' }
     $childPid = [uint32]$child.Id
-    $child.WaitForExit()
+    if (-not $child.WaitForExit(10000)) {
+        try { $child.Kill() } catch { }
+        throw 'The short-lived test process did not exit within 10 seconds.'
+    }
 
     $startResult = Wait-ForMatchingProcessEvent -Watcher $startWatcher -ExpectedProcessId $childPid -TimeoutSeconds $TimeoutSeconds
     $stopResult = Wait-ForMatchingProcessEvent -Watcher $stopWatcher -ExpectedProcessId $childPid -TimeoutSeconds $TimeoutSeconds
@@ -125,14 +128,14 @@ finally {
         if ($startSubscriptionStarted) {
             try { $startWatcher.Stop() } catch { if ($null -eq $failure) { $failure = $_.Exception.Message } }
         }
-        $startWatcher.Dispose()
+        try { $startWatcher.Dispose() } catch { if ($null -eq $failure) { $failure = $_.Exception.Message } }
     }
 
     if ($null -ne $stopWatcher) {
         if ($stopSubscriptionStarted) {
             try { $stopWatcher.Stop() } catch { if ($null -eq $failure) { $failure = $_.Exception.Message } }
         }
-        $stopWatcher.Dispose()
+        try { $stopWatcher.Dispose() } catch { if ($null -eq $failure) { $failure = $_.Exception.Message } }
     }
 }
 
