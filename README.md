@@ -83,7 +83,7 @@ Set-Location $repo
 .\scripts\setup-windows.ps1
 ```
 
-The installer validates Windows 11 x64 and 64-bit PowerShell, installs or upgrades LLVM (Clang 16+ and lld-link), Visual Studio Build Tools with the C++ workload, Windows 11 SDK 26100 and the MSVC x64 compiler, then installs Blood 0.0.28, runs checks and builds `dist\AppIsolation.exe`. It adds the SDK to an existing Visual Studio installation when it is missing. Visual Studio Installer may request UAC elevation.
+The installer validates Windows 11 x64 and 64-bit PowerShell, installs or upgrades LLVM (Clang 16+ and lld-link), Visual Studio Build Tools with the C++ workload, Windows 11 SDK 26100 and the MSVC x64 compiler, then installs Blood 0.0.28, runs checks and builds `dist\AppIsolation.exe`. It adds the SDK to an existing Visual Studio installation when it is missing. After cloning the repository, you can also double-click `INSTALL_WINDOWS.bat`; it delegates to the same setup script. Visual Studio Installer may request UAC elevation.
 
 Afterward, run the real WMI worker smoke test from a **normal, non-elevated** PowerShell session:
 
