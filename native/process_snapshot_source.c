@@ -207,7 +207,6 @@ static DWORD WINAPI ai_ps_worker(LPVOID parameter) {
                 }
                 if (dropped != 0u) {
                     atomic_fetch_add_explicit(&context->missed_samples, 1u, memory_order_relaxed);
-                    context->source_loss_pending = 1u;
                 }
                 memcpy(context->previous, context->current,
                     (size_t)current_count * sizeof(ai_process_record));

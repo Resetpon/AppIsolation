@@ -18,7 +18,7 @@ $dist = Join-Path $root 'dist'; New-Item -ItemType Directory -Force -Path $dist 
 $exe = Join-Path $dist 'ProcessSnapshotSourceSmokeTest.exe'
 $sources = @('native/windows_probe.c','native/observed_event_queue.c','native/observed_event_pipeline.c','native/process_snapshot_source.c','tests/windows/process_snapshot_source_smoke_test.c')
 $args = @('-std=c11','-O2','-Wall','-Wextra','-Werror','-I',(Join-Path $root 'native'))
-$args += @($sources | ForEach-Object { Join-Path $root $_ }); $args += @('-liphlpapi','-o',$exe)
+$args += @($sources | ForEach-Object { Join-Path $root $_ }); $args += @('-ladvapi32','-liphlpapi','-o',$exe)
 & $compiler.Source @args
 if ($LASTEXITCODE -ne 0) { throw "Clang failed to build ProcessSnapshotSourceSmokeTest.exe (exit $LASTEXITCODE)." }
 Write-Host "Built: $exe"
