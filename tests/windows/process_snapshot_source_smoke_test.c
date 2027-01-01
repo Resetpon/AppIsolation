@@ -1,5 +1,6 @@
 #include "observed_event_pipeline.h"
 #include "process_snapshot_source.h"
+#include "source_lifecycle.h"
 
 #include <windows.h>
 #include <stdint.h>
