@@ -1,6 +1,6 @@
 # Process ETW source feasibility
 
-Status: ETW source research and permission decision. This document does not implement an ETW session. An experimental WMI process-start/stop worker is implemented separately in `native/wmi_process_source.c`; a real non-elevated Windows 11 attempt on one account was denied before event delivery, so successful runtime behavior remains unverified.
+Status: ETW source research and permission decision. A one-shot diagnostic now attempts a temporary System Process Provider session, but no persistent ETW collector or event consumer is implemented. An experimental WMI process-start/stop worker is implemented separately in `native/wmi_process_source.c`; a real non-elevated Windows 11 attempt on one account was denied before event delivery, so successful runtime behavior remains unverified.
 
 ## Candidate event source
 
@@ -61,7 +61,7 @@ The current-token membership probe is only a coarse preflight. A process-lifecyc
 - Microsoft additionally documents that a non-administrator or non-TCB process starting a SystemTraceProvider profiling session on behalf of third-party applications needs the user-profile privilege and EventAccessControl permissions for both the newly created session GUID and the SystemTraceProvider GUID. Therefore, Performance Log Users membership alone must not be presented as proof that the process collector can start.
 - System logger sessions are limited resources (at most eight active system loggers). A collector must use one stable, descriptive session name, avoid duplicate/orphan sessions, use bounded memory and stop the session promptly.
 
-The current AppIsolation ETW probe checks token membership only. It does not check the user-profile privilege, session/provider ACLs, StartTrace, EnableTraceEx2 or actual event delivery. A future feasibility harness must report each operation separately and clean up any session it successfully creates. It must not grant privileges, change group membership, call EventAccessControl to modify ACLs, start the NT Kernel Logger or leave a session running. If the existing token and machine ACLs do not already permit the required operations, report ETW unavailable and preserve manual snapshots.
+The in-app AppIsolation ETW probe checks token membership only. It does not check the user-profile privilege, session/provider ACLs, StartTrace, EnableTraceEx2 or actual event delivery. The separate one-shot harness described below now reports StartTraceW, EnableTraceEx2 enable/disable and ControlTraceW stop results independently. It must not grant privileges, change group membership, call EventAccessControl to modify ACLs, start the NT Kernel Logger or leave a session running. If the existing token and machine ACLs do not already permit the required operations, report ETW unavailable and preserve manual snapshots.
 
 Microsoft references:
 - [StartTraceW access requirements and system logger constraints](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracew)
@@ -134,3 +134,8 @@ A passing one-shot result proves only that this account could subscribe and obse
 9. [ ] Enable any collector as a supported feature only after bounded queue, worker shutdown, standard-user behavior and load tests pass.
 
 No collector should be advertised as implemented until it passes real Windows 11 integration tests.
+## One-shot System Process Provider access probe
+
+`scripts/build-etw-system-process-provider-probe.ps1` compiles `tests/windows/etw_system_process_provider_probe.c`; the normal Windows build compiles it but does not execute it. Run `.\dist\EtwSystemProcessProviderProbe.exe` from a non-elevated PowerShell session. The executable verifies that the current token is not in the local Administrators role, creates a GUID-named real-time `EVENT_TRACE_SYSTEM_LOGGER_MODE` session, attempts to enable `SystemProcessProviderGuid` with `SYSTEM_PROCESS_KW_GENERAL`, disables the provider and stops only the session it created. It does not start the NT Kernel Logger, write an ETL file, alter privileges/groups/ACLs/policy or collect process command lines. If session creation fails, it does not touch any existing ETW session.
+
+The output explicitly sets `event_delivery_tested` to false. Even a successful StartTraceW + EnableTraceEx2 + disable + stop sequence proves only control-plane access for that account at that time. It does not prove that process records were delivered or decoded. A separate consumer and exact-PID child-process integration test would still be required before ETW can be considered a working process source.
