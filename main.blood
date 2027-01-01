@@ -2043,7 +2043,7 @@ pub fn main() -> u8 {
                     }
                     .StopProcessSnapshotSource => {
                         if s.snapshot_source_handle != 0u64 {
-                            // Capture the final counters before stop releases the native context.
+                            // Capture the latest counters before stop releases the native context.
                             let source_state: u32 = 0u32
                             let source_win32_error: u32 = 0u32
                             let samples_completed: u64 = 0u64
