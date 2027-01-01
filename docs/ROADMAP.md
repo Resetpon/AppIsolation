@@ -40,6 +40,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 - [x] Add conservative process-instance correlation against a bounded snapshot, including PID-reuse rejection, event-header validation and explicit best-effort attribution.
 - [x] Document ETW session permissions, the NT Kernel Logger restriction and a WMI alternative for non-elevated users.
 - [x] Add read-only current-token membership diagnostics for Administrators, Performance Log Users and service identities; no elevation or group changes.
+- [x] Add a one-shot, non-elevated ETW System Process Provider access probe that creates and stops only its own temporary system-logger session; CI compiles it but does not execute it.
 - [x] Add a repeatable PowerShell 5.1 preflight script for WMI process-start/stop subscriptions.
 - [x] Include the native source lifecycle state machine in the Windows build and parse project PowerShell scripts in Windows CI.
 - [x] Implement an opt-in WMI process start/stop worker with a dedicated COM MTA thread, bounded `Next` timeout, separate SPSC queue, status/loss counters and explicit joined shutdown.
