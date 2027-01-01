@@ -1267,7 +1267,7 @@ fn draw_source_coverage(s: State, mut v: ui.View<Msg>) {
         v.text("source-coverage-title", "OBSERVATION SOURCE COVERAGE", ui.StyleId.none())
         v.row("source-process-snapshot", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "Process snapshots", ui.StyleId.none())
-            v.text("source-state", if s.inventory.failed { "Unavailable" } else if s.has_snapshot { "Manual refresh · successful deltas pass through normalized native queue" } else { "Not sampled" }, ui.StyleId.none())
+            v.text("source-state", if s.inventory.failed { "Unavailable" } else if s.snapshot_source_handle != 0u64 || s.snapshot_queue_handle != 0u64 { "Manual inventory refresh · event deltas suppressed while polling" } else if s.has_snapshot { "Manual refresh · successful deltas pass through normalized native queue" } else { "Not sampled" }, ui.StyleId.none())
         }
         v.row("source-process-polling", ui.Box { gap: 10.0 }) { mut v =>
             v.text("source-name", "Toolhelp process polling", ui.StyleId.none())
@@ -1297,7 +1297,7 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
             v.text("title", "Process activity", ui.StyleId.none())
             v.button("activity-refresh", "Refresh snapshot", .RefreshProcesses)
         }
-        v.text("status", "SNAPSHOT DELTAS  ·  NOT REAL-TIME", ui.StyleId.none())
+        v.text("status", "PROCESS OBSERVATION  ·  SOURCE-DEPENDENT TIMING", ui.StyleId.none())
         v.text("description", "Manual snapshot deltas are not real-time. Optional Toolhelp polling infers process changes between complete snapshots; WMI can observe provider start/stop notifications where permissions allow. Press Refresh to drain bounded queues.", ui.StyleId.none())
         v.row("snapshot-controls", ui.Box { gap: 10.0, h: .Fixed(32.0), align: .Center }) { mut v =>
             v.text("snapshot-control-label", if s.snapshot_queue_handle == 0u64 { "Toolhelp polling · opt-in · 1 s" } else { "Toolhelp · ${wmi_source_status_text(s.snapshot_source_state)}" }, ui.StyleId.none())
@@ -2040,6 +2040,38 @@ pub fn main() -> u8 {
                     }
                     .StopProcessSnapshotSource => {
                         if s.snapshot_source_handle != 0u64 {
+                            // Capture the final counters before stop releases the native context.
+                            let source_state: u32 = 0u32
+                            let source_win32_error: u32 = 0u32
+                            let samples_completed: u64 = 0u64
+                            let missed_samples: u64 = 0u64
+                            let events_inferred: u64 = 0u64
+                            let queue_dropped: u64 = 0u64
+                            let last_success_utc_100ns: u64 = 0u64
+                            let last_queue_status: u32 = 0u32
+                            let status_result = ProcessSnapshotSource.get_status(
+                                s.snapshot_source_handle,
+                                mut source_state,
+                                mut source_win32_error,
+                                mut samples_completed,
+                                mut missed_samples,
+                                mut events_inferred,
+                                mut queue_dropped,
+                                mut last_success_utc_100ns,
+                                mut last_queue_status,
+                            )
+                            if status_result == 0u32 {
+                                s.snapshot_source_state = source_state
+                                s.snapshot_win32_error = source_win32_error
+                                s.snapshot_samples_completed = samples_completed
+                                s.snapshot_missed_samples = missed_samples
+                                s.snapshot_events_inferred = events_inferred
+                                s.snapshot_queue_dropped = queue_dropped
+                                s.snapshot_last_success_utc_100ns = last_success_utc_100ns
+                                s.snapshot_last_queue_status = last_queue_status
+                            } else {
+                                s.snapshot_start_stop_status = status_result
+                            }
                             let win32_error: u32 = 0u32
                             let stop_status = ProcessSnapshotSource.stop(
                                 s.snapshot_source_handle,
