@@ -1307,7 +1307,7 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
                 v.button("snapshot-stop", "Stop polling / cleanup", .StopProcessSnapshotSource)
             }
         }
-        if s.snapshot_queue_handle != 0u64 {
+        if s.snapshot_queue_handle != 0u64 || s.snapshot_samples_completed > 0u64 || s.snapshot_start_stop_status != 0u32 {
             v.text("snapshot-counters", "${s.snapshot_interval_ms} ms · ${s.snapshot_samples_completed} complete samples · ${s.snapshot_missed_samples} missed/incomplete · ${s.snapshot_events_inferred} inferred · ${s.snapshot_queue_dropped} queue drops · queue status ${s.snapshot_last_queue_status}", ui.StyleId.none())
             v.text("snapshot-last-success", "Last complete sample UTC: ${snapshot_last_success_text(s.snapshot_last_success_utc_100ns)} · Win32 ${s.snapshot_win32_error}", ui.StyleId.none())
             v.text("snapshot-note", "Toolhelp polling infers changes between complete snapshots. Short-lived processes between polls can be missed; this is not real-time monitoring.", ui.StyleId.none())
