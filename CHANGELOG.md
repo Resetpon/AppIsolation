@@ -1,11 +1,11 @@
+# Changelog
+
 ## Unreleased — ETW System Process Provider access probe
 
 - Add a one-shot Windows diagnostic that attempts a uniquely named temporary system-logger session and enables only the System Process Provider general-process keyword.
 - Refuse to run from an effective Administrators token; report StartTraceW, EnableTraceEx2 enable/disable and ControlTraceW results separately.
 - Stop only the session created by the probe; do not start the NT Kernel Logger, write ETL files, adjust privileges, modify groups or change ACLs/policy.
 - Compile the diagnostic in the normal Windows build and document that successful control-plane access does not prove event delivery or collector correctness.
-
-# Changelog
 
 ## Unreleased — WMI diagnostic precision
 - Clarify that Windows 11 System Process Provider collection requires a system-logger session and additional permission checks; token group membership alone is not a capability guarantee.
