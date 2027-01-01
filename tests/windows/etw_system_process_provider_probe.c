@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <evntrace.h>
+#include <objbase.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -40,7 +41,7 @@ static void print_result(
     );
 }
 
-int wmain(void) {
+int main(void) {
     ULONG start_status = ERROR_GEN_FAILURE;
     ULONG enable_status = 0xFFFFFFFFu;
     ULONG disable_status = 0xFFFFFFFFu;
