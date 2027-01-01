@@ -1,6 +1,6 @@
 # Event collection architecture
 
-Status: design specification, portable C queue/bridge, Blood transfer for manual process-snapshot deltas and an experimental opt-in WMI process-start/stop adapter. The WMI worker is integrated and compiles in the Windows target, but runtime access, delivery completeness and shutdown still require a non-elevated Windows 11 validation run. No ETW, file or registry provider collector is implemented.
+Status: design specification, portable C queue/bridge, Blood transfer for manual process-snapshot deltas and an experimental opt-in WMI process-start/stop adapter. An unprivileged background Toolhelp polling adapter is designed but not implemented; see [PROCESS_SNAPSHOT_MONITORING.md](PROCESS_SNAPSHOT_MONITORING.md). The WMI worker is integrated and compiles in the Windows target, but runtime access, delivery completeness and shutdown still require a non-elevated Windows 11 validation run. No ETW, file or registry provider collector is implemented.
 
 ## 1. Current baseline
 
@@ -88,7 +88,7 @@ The native prototype defines schema version 1 with a fixed-width, pointer-free h
 | operation_status | Provider operation result/status when available |
 | payload_type / payload_length | Typed payload discriminator and byte length |
 
-The supported source values include Process ETW, File ETW, Registry ETW, Network, Process Snapshot and Process WMI. Process Snapshot is used by the manual-delta path; Process WMI is used by the experimental WMI worker. The ETW/file/registry/network provider categories are schema reservations only; their live collectors are not implemented. The initial payload variants are:
+The supported source values include Process ETW, File ETW, Registry ETW, Network, Process Snapshot and Process WMI. Process Snapshot is used by the manual-delta path; a future opt-in polling worker is planned to use a separate Process Snapshot session and queue; Process WMI is used by the experimental WMI worker. The ETW/file/registry/network provider categories are schema reservations only; their live collectors are not implemented. The initial payload variants are:
 
 - **Process ETW / process snapshot:** no variable payload in the current ABI; process start/stop metadata is carried in the fixed header. `PROCESS_SNAPSHOT` identifies deltas inferred from two manual snapshots and must not be reported as ETW. Full image path remains a later privacy-reviewed addition.
 - **File:** UTF-16LE path bytes without a trailing NUL, with file operation represented by the closed event-kind enum.
@@ -114,6 +114,11 @@ Handle out-of-order events by retaining a small, bounded correlation window. Lat
 The queue's source sequence is assigned by the adapter at ingestion and must increase even when provider timestamps arrive out of order. Provider event IDs are retained as metadata; the current queue does not deduplicate on provider event ID.
 
 ## 6. Provider strategy and coverage
+
+
+### Unprivileged snapshot polling adapter
+
+A periodic Toolhelp32 worker is the next candidate fallback because it does not require WMI subscriptions or ETW session-control permissions. It must reuse the existing snapshot and PID + creation-FILETIME diff routines, use a dedicated bounded `PROCESS_SNAPSHOT` SPSC queue, and keep only complete snapshots as baselines. A failed or over-capacity sample must not be interpreted as process exits. The initial proposed interval is 1,000 ms (500–60,000 ms accepted); the worker is opt-in and reports missed samples, queue drops and source state. Processes that start and exit between polls remain invisible, and the reported time is detection time rather than exact lifecycle time. This adapter is design-only until the native worker, smoke harness, Blood controls and non-elevated Windows 11 runtime validation are complete. See [PROCESS_SNAPSHOT_MONITORING.md](PROCESS_SNAPSHOT_MONITORING.md).
 
 ### Process ETW privilege feasibility
 

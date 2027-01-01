@@ -14,6 +14,7 @@ A milestone is complete only when implementation, automated tests, Windows valid
 
 - [x] Bounded Toolhelp32 snapshot with PID, parent PID, thread count, base priority and executable basename.
 - [x] Manual refresh; no background polling.
+- [ ] Add an opt-in, unprivileged Toolhelp snapshot polling adapter with bounded cadence, PID + creation-time diffing, queue-loss diagnostics and retryable worker shutdown; see [PROCESS_SNAPSHOT_MONITORING.md](PROCESS_SNAPSHOT_MONITORING.md).
 - [x] On-demand full executable path and process creation time using query-only process access; basename mismatch is reported.
 - [x] Capture process creation FILETIME during refresh where query access permits; verify it again during inspection.
 - [ ] Investigate an atomic or event-backed process identity source to close the remaining Toolhelp-to-open race.
