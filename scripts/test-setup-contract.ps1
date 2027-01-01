@@ -71,7 +71,7 @@ $checks = @(
     @{ Name = 'ETW probe build initializes the MSVC x64 environment'; Passed = ($etwProbeBuild.Contains('VsDevCmd.bat') -and $etwProbeBuild.Contains('-host_arch=x64 -arch=x64') -and $etwProbeBuild.Contains("'INCLUDE', 'LIB'")) }
     @{ Name = 'ETW probe refuses an elevated token'; Passed = ($etwProbeSource.Contains('CheckTokenMembership') -and $etwProbeSource.Contains('Refusing to run: use a non-elevated PowerShell session')) }
     @{ Name = 'ETW probe uses a unique system-logger session and System Process Provider'; Passed = ($etwProbeSource.Contains('CoCreateGuid') -and $etwProbeSource.Contains('EVENT_TRACE_SYSTEM_LOGGER_MODE') -and $etwProbeSource.Contains('StartTraceW') -and $etwProbeSource.Contains('EnableTraceEx2') -and $etwProbeSource.Contains('ControlTraceW')) }
-    @{ Name = 'ETW probe does not claim to test event delivery'; Passed = $etwProbeSource.Contains('event_delivery_tested\\\\\":false') }
+    @{ Name = 'ETW probe does not claim to test event delivery'; Passed = $etwProbeSource.Contains('\\"event_delivery_tested\\":false') }
     @{ Name = 'WMI smoke harness checks a 12-child parallel burst'; Passed = ($wmiSmoke.Contains('#define TEST_CHILD_COUNT 12u') -and $wmiSmoke.Contains('AI_EVENT_PROCESS_START') -and $wmiSmoke.Contains('AI_EVENT_PROCESS_STOP')) }
     @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
     @{ Name = 'WMI preflight reports the exact failing stage'; Passed = ($wmiProbe.Contains('failure_stage') -and $wmiProbe.Contains('Start Win32_ProcessStartTrace subscription') -and $wmiProbe.Contains('Start Win32_ProcessStopTrace subscription')) }
