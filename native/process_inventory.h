@@ -35,6 +35,8 @@ typedef struct ai_process_event {
     uint64_t creation_time_100ns;
     uint16_t image_name[AI_PROCESS_IMAGE_NAME_UNITS];
     uint16_t detected_at_utc[25];
+    uint64_t detected_at_utc_100ns;
+    uint64_t detected_qpc;
 } ai_process_event;
 
 #define AI_INSPECT_OK 0u
@@ -47,6 +49,8 @@ typedef struct ai_process_event {
 #define AI_INSPECT_INSTANCE_MISMATCH 7u
 
 uint32_t ai_process_snapshot(ai_process_record *records, size_t capacity);
+uint32_t ai_format_utc_filetime(uint64_t utc_filetime_100ns, uint16_t output[25]);
+
 uint32_t ai_process_diff(
     const ai_process_record *previous,
     size_t previous_capacity,

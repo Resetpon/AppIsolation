@@ -21,6 +21,7 @@ typedef uint16_t WCHAR;
 typedef WCHAR *LPWSTR;
 typedef const WCHAR *LPCWCH;
 typedef struct _FILETIME { DWORD dwLowDateTime; DWORD dwHighDateTime; } FILETIME;
+typedef struct _LARGE_INTEGER { int64_t QuadPart; } LARGE_INTEGER;
 typedef struct _SYSTEMTIME {
     WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
 } SYSTEMTIME;
@@ -47,6 +48,17 @@ typedef struct _SYSTEMTIME {
 #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
 #define ZeroMemory(Destination,Length) memset((Destination),0,(Length))
 #define AF_INET 2u
+#define SECURITY_MAX_SID_SIZE 68u
+typedef void *PSID;
+typedef BOOL *PBOOL;
+typedef uint32_t WELL_KNOWN_SID_TYPE;
+#define WinLocalSystemSid 22u
+#define WinLocalServiceSid 23u
+#define WinNetworkServiceSid 24u
+#define WinBuiltinAdministratorsSid 26u
+#define WinBuiltinPerfLoggingUsersSid 58u
+BOOL CreateWellKnownSid(WELL_KNOWN_SID_TYPE sid_type, PSID domain_sid, PSID sid, DWORD *sid_size);
+BOOL CheckTokenMembership(HANDLE token, PSID sid, PBOOL is_member);
 void SetLastError(DWORD error);
 DWORD GetLastError(void);
 HMODULE LoadLibraryW(const WCHAR *name);
@@ -54,6 +66,7 @@ FARPROC GetProcAddress(HMODULE module, LPCSTR name);
 BOOL FreeLibrary(HMODULE module);
 BOOL FileTimeToSystemTime(const FILETIME *file_time, SYSTEMTIME *system_time);
 void GetSystemTimeAsFileTime(FILETIME *file_time);
+BOOL QueryPerformanceCounter(LARGE_INTEGER *counter);
 HANDLE GetProcessHeap(void);
 void *HeapAlloc(HANDLE heap,DWORD flags,size_t bytes);
 BOOL HeapFree(HANDLE heap,DWORD flags,void *memory);
@@ -63,7 +76,6 @@ BOOL GetProcessTimes(HANDLE process,FILETIME *creation,FILETIME *exit_time,FILET
 int CompareStringOrdinal(LPCWCH first,int first_len,LPCWCH second,int second_len,BOOL ignore_case);
 typedef const WCHAR *LPCWSTR;
 typedef void *HWND;
-typedef struct _LARGE_INTEGER { int64_t QuadPart; } LARGE_INTEGER;
 #define GENERIC_READ 0x80000000u
 #define FILE_SHARE_READ 0x00000001u
 #define FILE_SHARE_DELETE 0x00000004u

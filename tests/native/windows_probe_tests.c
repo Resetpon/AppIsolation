@@ -130,6 +130,11 @@ void GetSystemTimeAsFileTime(FILETIME *file_time) {
     file_time->dwLowDateTime = 0x12345678u;
     file_time->dwHighDateTime = 0x23456789u;
 }
+BOOL QueryPerformanceCounter(LARGE_INTEGER *counter) {
+    assert(counter != NULL);
+    counter->QuadPart = 9876543210LL;
+    return TRUE;
+}
 BOOL FileTimeToSystemTime(const FILETIME *file_time, SYSTEMTIME *system_time) {
     assert(file_time != NULL && system_time != NULL);
     if (g_event_time_conversion_fail) {
@@ -520,6 +525,22 @@ static int event_time_is(const ai_process_event *event, const char *text) {
     return event->detected_at_utc[i] == 0u;
 }
 
+static void test_format_utc_filetime(void) {
+    uint16_t output[25];
+    memset(output, 0xA5, sizeof(output));
+    const uint64_t value = ((uint64_t)0x23456789u << 32u) | 0x12345678u;
+    assert(ai_format_utc_filetime(value, output) == 0u);
+    ai_process_event formatted;
+    memset(&formatted, 0, sizeof(formatted));
+    memcpy(formatted.detected_at_utc, output, sizeof(output));
+    assert(event_time_is(&formatted, "2026-12-31 22:10:05 UTC"));
+
+    memset(output, 0xA5, sizeof(output));
+    assert(ai_format_utc_filetime(0u, output) == 1u);
+    for (size_t i = 0u; i < 25u; ++i) assert(output[i] == 0u);
+    assert(ai_format_utc_filetime(value, NULL) == 1u);
+}
+
 static void test_process_diff(void) {
     reset();
     ai_process_record previous[2];
@@ -540,6 +561,9 @@ static void test_process_diff(void) {
     assert(events[1].creation_time_100ns == 300u && event_name_is(&events[1], "app.exe"));
     assert(events[2].type == AI_PROCESS_EVENT_STARTED && events[2].pid == 30u);
     assert(event_name_is(&events[2], "new.exe"));
+    assert(events[0].detected_at_utc_100ns
+        == (((uint64_t)0x23456789u << 32u) | 0x12345678u));
+    assert(events[0].detected_qpc == 9876543210ULL);
     assert(event_time_is(&events[0], "2026-12-31 22:10:05 UTC"));
     assert(event_time_is(&events[1], "2026-12-31 22:10:05 UTC"));
 
@@ -859,6 +883,7 @@ static void test_established_tcp_count(void) {
 
 int main(void) {
     test_process_snapshot();
+    test_format_utc_filetime();
     test_process_diff();
     test_process_inspect();
     test_process_tcp_counts();
