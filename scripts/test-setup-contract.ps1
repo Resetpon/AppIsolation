@@ -8,12 +8,14 @@ $collectorPath = Join-Path $PSScriptRoot 'collect-support-bundle.ps1'
 $wmiTestPath = Join-Path $PSScriptRoot 'test-wmi-process-source.ps1'
 $wmiProbePath = Join-Path $PSScriptRoot 'probe-wmi-process-events.ps1'
 $wmiBuildPath = Join-Path $PSScriptRoot 'build-wmi-process-source-smoke.ps1'
+$etwProbeBuildPath = Join-Path $PSScriptRoot 'build-etw-system-process-provider-probe.ps1'
+$etwProbeSourcePath = Join-Path $root 'tests/windows/etw_system_process_provider_probe.c'
 $wmiSmokePath = Join-Path $root 'tests/windows/wmi_process_source_smoke_test.c'
 $readmePath = Join-Path $root 'README.ru.md'
 $gitIgnorePath = Join-Path $root '.gitignore'
 $installBatPath = Join-Path $root 'INSTALL_WINDOWS.bat'
 
-foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $wmiProbePath, $wmiBuildPath, $readmePath, $gitIgnorePath, $installBatPath, $wmiSmokePath)) {
+foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $wmiProbePath, $wmiBuildPath, $etwProbeBuildPath, $etwProbeSourcePath, $readmePath, $gitIgnorePath, $installBatPath, $wmiSmokePath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Setup contract test prerequisite is missing: $path"
     }
@@ -25,6 +27,8 @@ $collector = Get-Content -LiteralPath $collectorPath -Raw
 $wmiTest = Get-Content -LiteralPath $wmiTestPath -Raw
 $wmiProbe = Get-Content -LiteralPath $wmiProbePath -Raw
 $wmiBuild = Get-Content -LiteralPath $wmiBuildPath -Raw
+$etwProbeBuild = Get-Content -LiteralPath $etwProbeBuildPath -Raw
+$etwProbeSource = Get-Content -LiteralPath $etwProbeSourcePath -Raw
 $wmiSmoke = Get-Content -LiteralPath $wmiSmokePath -Raw
 $readme = Get-Content -LiteralPath $readmePath -Raw
 $gitIgnore = Get-Content -LiteralPath $gitIgnorePath -Raw
@@ -63,6 +67,11 @@ $checks = @(
     @{ Name = 'Build refreshes machine/user PATH and includes the standard LLVM directory before resolving Clang'; Passed = ($build.Contains('function Refresh-ToolchainPath') -and $build.Contains('Join-Path $env:ProgramFiles ''LLVM\bin''') -and ($build.IndexOf('Refresh-ToolchainPath') -lt $build.IndexOf('$clangCommand = Get-Command clang'))) }
     @{ Name = 'Build runs Blood check, tests, lint and Windows build'; Passed = ($build.Contains("'check'") -and $build.Contains("'test'") -and $build.Contains("'lint'") -and $build.Contains("'build'")) }
     @{ Name = 'Build compiles the native WMI smoke harness'; Passed = $build.Contains('build-wmi-process-source-smoke.ps1') }
+    @{ Name = 'Build compiles the opt-in ETW System Process Provider access probe'; Passed = $build.Contains('build-etw-system-process-provider-probe.ps1') }
+    @{ Name = 'ETW probe build initializes the MSVC x64 environment'; Passed = ($etwProbeBuild.Contains('VsDevCmd.bat') -and $etwProbeBuild.Contains('-host_arch=x64 -arch=x64') -and $etwProbeBuild.Contains("'INCLUDE', 'LIB'")) }
+    @{ Name = 'ETW probe refuses an elevated token'; Passed = ($etwProbeSource.Contains('CheckTokenMembership') -and $etwProbeSource.Contains('Refusing to run: use a non-elevated PowerShell session')) }
+    @{ Name = 'ETW probe uses a unique system-logger session and System Process Provider'; Passed = ($etwProbeSource.Contains('CoCreateGuid') -and $etwProbeSource.Contains('EVENT_TRACE_SYSTEM_LOGGER_MODE') -and $etwProbeSource.Contains('StartTraceW') -and $etwProbeSource.Contains('EnableTraceEx2') -and $etwProbeSource.Contains('ControlTraceW')) }
+    @{ Name = 'ETW probe does not claim to test event delivery'; Passed = $etwProbeSource.Contains('event_delivery_tested\\\\\":false') }
     @{ Name = 'WMI smoke harness checks a 12-child parallel burst'; Passed = ($wmiSmoke.Contains('#define TEST_CHILD_COUNT 12u') -and $wmiSmoke.Contains('AI_EVENT_PROCESS_START') -and $wmiSmoke.Contains('AI_EVENT_PROCESS_STOP')) }
     @{ Name = 'WMI runtime test explicitly rejects an elevated shell'; Passed = ($wmiTest.Contains('WindowsBuiltInRole]::Administrator') -and $wmiTest.Contains('non-elevated')) }
     @{ Name = 'WMI preflight reports the exact failing stage'; Passed = ($wmiProbe.Contains('failure_stage') -and $wmiProbe.Contains('Start Win32_ProcessStartTrace subscription') -and $wmiProbe.Contains('Start Win32_ProcessStopTrace subscription')) }
