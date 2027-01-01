@@ -1,12 +1,12 @@
 # Unprivileged process snapshot monitoring
 
-Status: native worker and Windows smoke harness implemented and compiled by the Windows build; Activity UI integration and real non-elevated Windows 11 execution remain pending.
+Status: native worker, Windows smoke harness and explicit Activity Start/Stop integration are implemented; bounded queue draining and source diagnostics are connected. Real non-elevated Windows 11 execution remains pending.
 
 ## Purpose
 
 Provide a least-privilege process-lifecycle fallback on Windows 11 systems where WMI event subscriptions or ETW session control are unavailable. The adapter periodically takes Toolhelp32 snapshots and infers lifecycle changes between successful snapshots. It is not a real-time provider and cannot observe every short-lived process.
 
-The native adapter in `native/process_snapshot_source.c` reuses the existing `ai_process_snapshot` and `ai_process_diff` implementation. It does not introduce a second PID-matching algorithm. It is not yet exposed by the Blood UI.
+The native adapter in `native/process_snapshot_source.c` reuses the existing `ai_process_snapshot` and `ai_process_diff` implementation. It does not introduce a second PID-matching algorithm. Activity exposes explicit Start/Stop controls, uses a dedicated `PROCESS_SNAPSHOT` queue/session, drains bounded batches on Refresh and keeps a separate event timeline. While this worker is active (or awaiting cleanup), manual snapshot deltas are suppressed to avoid duplicate-looking process events; the process inventory itself can still be refreshed.
 
 ## Operating contract
 
@@ -86,9 +86,9 @@ CI compilation and portable tests do not establish live Toolhelp behavior, proce
 
 1. [x] Implement the native worker API with bounded ownership, a dedicated queue session, interval validation and retryable stop.
 2. [x] Add a Windows smoke harness that checks an exact child PID's start/stop observations under a non-elevated token; compile it in Windows CI.
-3. [ ] Expose a separate opt-in control and queue in Blood; drain in bounded batches on the existing UI event path.
-4. [ ] Keep manual refresh-delta history separate from worker observations, or explicitly suppress manual deltas while the worker is active to avoid duplicate-looking records.
-5. [ ] Add visible state, missed-sample, queue-drop and last-successful-sample diagnostics.
+3. [x] Expose a separate opt-in Activity control and queue in Blood; drain at most 256 records per Refresh.
+4. [x] Keep the worker timeline separate and suppress manual refresh deltas while the worker is active or awaiting cleanup.
+5. [x] Show state, interval, complete/missed samples, inferred events, queue drops, Win32/queue status and last successful sample.
 6. [ ] Run the non-elevated Windows 11 smoke test and record actual results before describing the adapter as runtime-verified.
 
-The native worker and standalone smoke harness are now implemented. The source API is not yet connected to Activity, and no real Windows runtime result has been recorded. The design remains intentionally separate from WMI and ETW. It is a fallback based on repeated snapshots, not a replacement for a complete event provider.
+The native worker, standalone smoke harness and Activity integration are implemented. The worker starts only after explicit user action, uses a dedicated queue, and is stopped/joined before the queue is drained and destroyed. A stop timeout preserves both handles for retry. The Activity UI drains no more than 256 records per Refresh and shows the separate inferred-event timeline and source metrics. Manual refresh deltas are suppressed while this worker is active. No real Windows runtime result has yet been recorded. The design remains intentionally separate from WMI and ETW. It is a fallback based on repeated snapshots, not a replacement for a complete event provider.
