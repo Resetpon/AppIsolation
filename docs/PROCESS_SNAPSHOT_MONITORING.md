@@ -1,12 +1,12 @@
 # Unprivileged process snapshot monitoring
 
-Status: implementation design only. No background snapshot worker is currently implemented or exposed by the Blood UI.
+Status: native worker and Windows smoke harness implemented and compiled by the Windows build; Activity UI integration and real non-elevated Windows 11 execution remain pending.
 
 ## Purpose
 
 Provide a least-privilege process-lifecycle fallback on Windows 11 systems where WMI event subscriptions or ETW session control are unavailable. The adapter periodically takes Toolhelp32 snapshots and infers lifecycle changes between successful snapshots. It is not a real-time provider and cannot observe every short-lived process.
 
-The adapter must reuse the existing `ai_process_snapshot` and `ai_process_diff` implementation. It must not introduce a second PID-matching algorithm.
+The native adapter in `native/process_snapshot_source.c` reuses the existing `ai_process_snapshot` and `ai_process_diff` implementation. It does not introduce a second PID-matching algorithm. It is not yet exposed by the Blood UI.
 
 ## Operating contract
 
@@ -84,11 +84,11 @@ CI compilation and portable tests do not establish live Toolhelp behavior, proce
 
 ## Integration sequence
 
-1. Implement the native worker and lifecycle API with bounded ownership and retryable stop.
-2. Add a Windows smoke harness and compile it in Windows CI.
-3. Expose a separate opt-in control and queue in Blood; drain in bounded batches on the existing UI event path.
-4. Keep manual refresh-delta history separate from worker observations, or explicitly suppress manual deltas while the worker is active to avoid duplicate-looking records.
-5. Add visible state, missed-sample, queue-drop and last-successful-sample diagnostics.
-6. Run the non-elevated Windows 11 smoke test and record actual results before describing the adapter as runtime-verified.
+1. [x] Implement the native worker API with bounded ownership, a dedicated queue session, interval validation and retryable stop.
+2. [x] Add a Windows smoke harness that checks an exact child PID's start/stop observations under a non-elevated token; compile it in Windows CI.
+3. [ ] Expose a separate opt-in control and queue in Blood; drain in bounded batches on the existing UI event path.
+4. [ ] Keep manual refresh-delta history separate from worker observations, or explicitly suppress manual deltas while the worker is active to avoid duplicate-looking records.
+5. [ ] Add visible state, missed-sample, queue-drop and last-successful-sample diagnostics.
+6. [ ] Run the non-elevated Windows 11 smoke test and record actual results before describing the adapter as runtime-verified.
 
-The design is intentionally separate from WMI and ETW. It is a fallback based on repeated snapshots, not a replacement for a complete event provider.
+The native worker and standalone smoke harness are now implemented. The source API is not yet connected to Activity, and no real Windows runtime result has been recorded. The design remains intentionally separate from WMI and ETW. It is a fallback based on repeated snapshots, not a replacement for a complete event provider.

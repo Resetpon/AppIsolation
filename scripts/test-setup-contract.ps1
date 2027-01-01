@@ -11,12 +11,16 @@ $wmiBuildPath = Join-Path $PSScriptRoot 'build-wmi-process-source-smoke.ps1'
 $etwProbeBuildPath = Join-Path $PSScriptRoot 'build-etw-system-process-provider-probe.ps1'
 $etwProbeSourcePath = Join-Path $root 'tests/windows/etw_system_process_provider_probe.c'
 $wmiSmokePath = Join-Path $root 'tests/windows/wmi_process_source_smoke_test.c'
+$processSnapshotSourcePath = Join-Path $root 'native/process_snapshot_source.c'
+$processSnapshotHeaderPath = Join-Path $root 'native/process_snapshot_source.h'
+$processSnapshotSmokePath = Join-Path $root 'tests/windows/process_snapshot_source_smoke_test.c'
+$processSnapshotBuildPath = Join-Path $PSScriptRoot 'build-process-snapshot-source-smoke.ps1'
 $mainBloodPath = Join-Path $root 'main.blood'
 $readmePath = Join-Path $root 'README.ru.md'
 $gitIgnorePath = Join-Path $root '.gitignore'
 $installBatPath = Join-Path $root 'INSTALL_WINDOWS.bat'
 
-foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $wmiProbePath, $wmiBuildPath, $etwProbeBuildPath, $etwProbeSourcePath, $readmePath, $gitIgnorePath, $installBatPath, $wmiSmokePath)) {
+foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $wmiProbePath, $wmiBuildPath, $etwProbeBuildPath, $etwProbeSourcePath, $processSnapshotSourcePath, $processSnapshotHeaderPath, $processSnapshotSmokePath, $processSnapshotBuildPath, $readmePath, $gitIgnorePath, $installBatPath, $wmiSmokePath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Setup contract test prerequisite is missing: $path"
     }
@@ -31,6 +35,10 @@ $wmiBuild = Get-Content -LiteralPath $wmiBuildPath -Raw
 $etwProbeBuild = Get-Content -LiteralPath $etwProbeBuildPath -Raw
 $etwProbeSource = Get-Content -LiteralPath $etwProbeSourcePath -Raw
 $wmiSmoke = Get-Content -LiteralPath $wmiSmokePath -Raw
+$processSnapshotSource = Get-Content -LiteralPath $processSnapshotSourcePath -Raw
+$processSnapshotHeader = Get-Content -LiteralPath $processSnapshotHeaderPath -Raw
+$processSnapshotSmoke = Get-Content -LiteralPath $processSnapshotSmokePath -Raw
+$processSnapshotBuild = Get-Content -LiteralPath $processSnapshotBuildPath -Raw
 $mainBlood = Get-Content -LiteralPath $mainBloodPath -Raw
 $readme = Get-Content -LiteralPath $readmePath -Raw
 $gitIgnore = Get-Content -LiteralPath $gitIgnorePath -Raw
@@ -71,6 +79,13 @@ $checks = @(
     @{ Name = 'Build refreshes machine/user PATH and includes the standard LLVM directory before resolving Clang'; Passed = ($build.Contains('function Refresh-ToolchainPath') -and $build.Contains('Join-Path $env:ProgramFiles ''LLVM\bin''') -and ($build.IndexOf('Refresh-ToolchainPath') -lt $build.IndexOf('$clangCommand = Get-Command clang'))) }
     @{ Name = 'Build runs Blood check, tests, lint and Windows build'; Passed = ($build.Contains("'check'") -and $build.Contains("'test'") -and $build.Contains("'lint'") -and $build.Contains("'build'")) }
     @{ Name = 'Build compiles the native WMI smoke harness'; Passed = $build.Contains('build-wmi-process-source-smoke.ps1') }
+    @{ Name = 'Build compiles the unprivileged Toolhelp polling smoke harness'; Passed = $build.Contains('build-process-snapshot-source-smoke.ps1') }
+    @{ Name = 'Snapshot source validates the 500–60000 ms interval'; Passed = ($processSnapshotSource.Contains('interval_ms < 500u') -and $processSnapshotSource.Contains('interval_ms > 60000u')) }
+    @{ Name = 'Snapshot source uses the existing process snapshot and diff APIs'; Passed = ($processSnapshotSource.Contains('ai_process_snapshot(') -and $processSnapshotSource.Contains('ai_process_diff(')) }
+    @{ Name = 'Snapshot source rejects truncated baselines and preserves source-loss state'; Passed = ($processSnapshotSource.Contains('current_count > AI_PROCESS_MAX_ROWS') -and $processSnapshotSource.Contains('source_loss_pending')) }
+    @{ Name = 'Snapshot source retains resources when stop times out'; Passed = ($processSnapshotSource.Contains('WAIT_TIMEOUT) return AI_PROCESS_SNAPSHOT_SOURCE_STOP_TIMEOUT') -and $processSnapshotSource.Contains('ai_ps_remove_context(index, context)')) }
+    @{ Name = 'Snapshot smoke harness refuses an elevated token and checks exact child PID start/stop'; Passed = ($processSnapshotSmoke.Contains('CheckTokenMembership') -and $processSnapshotSmoke.Contains('events[i].pid != pid') -and $processSnapshotSmoke.Contains('AI_EVENT_PROCESS_START') -and $processSnapshotSmoke.Contains('AI_EVENT_PROCESS_STOP')) }
+    @{ Name = 'Snapshot smoke build initializes the MSVC x64 environment'; Passed = ($processSnapshotBuild.Contains('VsDevCmd.bat') -and $processSnapshotBuild.Contains('-host_arch=x64 -arch=x64')) }
     @{ Name = 'Build compiles the opt-in ETW System Process Provider access probe'; Passed = $build.Contains('build-etw-system-process-provider-probe.ps1') }
     @{ Name = 'ETW probe build initializes the MSVC x64 environment'; Passed = ($etwProbeBuild.Contains('VsDevCmd.bat') -and $etwProbeBuild.Contains('-host_arch=x64 -arch=x64') -and $etwProbeBuild.Contains("'INCLUDE', 'LIB'")) }
     @{ Name = 'ETW probe refuses an elevated token'; Passed = ($etwProbeSource.Contains('CheckTokenMembership') -and $etwProbeSource.Contains('Refusing to run: use a non-elevated PowerShell session')) }

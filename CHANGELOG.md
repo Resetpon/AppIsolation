@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — native unprivileged process snapshot worker
+
+- Add a dedicated Toolhelp32 polling worker with an independent `PROCESS_SNAPSHOT` queue/session, 500–60,000 ms interval validation, complete-snapshot baseline handling, PID + creation-time diff reuse, source-loss flags, bounded counters and retryable joined shutdown.
+- Add a Windows smoke harness that refuses an elevated token and verifies start/stop observations for an exact child PID; compile it in the canonical Windows build.
+- Keep the source unexposed in Activity until UI controls, bounded draining and real non-elevated Windows 11 validation are complete.
+
 ## Unreleased — reject incomplete process snapshots for Activity diffs
 
 - Do not compare a Toolhelp process table when it exceeds the 512-row ABI capacity; a truncated table can omit live processes and otherwise produce false exit events.

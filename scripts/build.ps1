@@ -80,7 +80,10 @@ Write-Host '== Windows setup contract tests =='
 Write-Host '== Compile WMI source smoke test =='
 & (Join-Path $PSScriptRoot 'build-wmi-process-source-smoke.ps1')
 
-Write-Host '== Compile ETW System Process Provider access probe =='
+Write-Host '== Compile unprivileged process snapshot source smoke test =='
+& (Join-Path $PSScriptRoot 'build-process-snapshot-source-smoke.ps1')
+
+Write-Host '== Compile ETW System Process Provider access probe ==' 
 & (Join-Path $PSScriptRoot 'build-etw-system-process-provider-probe.ps1')
 
 Write-Host '== Portable native bridge tests =='

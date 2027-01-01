@@ -1,8 +1,10 @@
 # Event collection architecture
 
-Status: design specification, portable C queue/bridge, Blood transfer for manual process-snapshot deltas and an experimental opt-in WMI process-start/stop adapter. An unprivileged background Toolhelp polling adapter is designed but not implemented; see [PROCESS_SNAPSHOT_MONITORING.md](PROCESS_SNAPSHOT_MONITORING.md). The WMI worker is integrated and compiles in the Windows target, but runtime access, delivery completeness and shutdown still require a non-elevated Windows 11 validation run. No ETW, file or registry provider collector is implemented.
+Status: design specification, portable C queue/bridge, Blood transfer for manual process-snapshot deltas, experimental opt-in WMI process-start/stop adapter, and a native unprivileged Toolhelp polling worker with standalone Windows smoke harness. The polling worker is not yet exposed in Activity and has not yet passed a real Windows 11 runtime test; see [PROCESS_SNAPSHOT_MONITORING.md](PROCESS_SNAPSHOT_MONITORING.md). The WMI worker is integrated and compiles in the Windows target, but runtime access, delivery completeness and shutdown still require a non-elevated Windows 11 validation run. No ETW, file or registry provider collector is implemented.
 
 ## 1. Current baseline
+
+The native Toolhelp polling source uses a separate `PROCESS_SNAPSHOT` queue/session, reuses the existing Toolhelp snapshot and process-diff routines, rejects over-capacity samples, preserves its last complete baseline, marks the next accepted record after a sampling/queue gap with `SOURCE_LOSS`, and supports retryable joined shutdown. A standalone Windows smoke harness checks the exact PID of a child process and refuses an elevated token. The harness is compiled in Windows CI but is not executed there. Blood Activity controls, queue draining and live Windows 11 validation remain pending.
 
 The 0.3.2-dev application currently:
 
