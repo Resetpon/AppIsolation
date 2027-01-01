@@ -54,6 +54,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-wmi-proce
 
 The script verifies the effective token is not in the Administrators role, compiles `tests/windows/wmi_process_source_smoke_test.c` with Clang and the Windows SDK, starts the real native worker, launches a burst of 12 short-lived `cmd.exe` children in parallel, drains the WMI queue and checks start/stop records for every exact PID. It reports created/naturally-exited children, start/stop event totals, per-PID results, source state, HRESULT/Win32 error, malformed count and queue-loss/duplicate counters. It does not elevate or change local configuration. The harness is compiled in CI but is deliberately not run there; a successful non-elevated local run is still required.
 
+For an end-to-end check of the Toolhelp polling worker, use a **normal, non-elevated** Windows PowerShell 5.1 console:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\test-process-snapshot-source.ps1
+```
+
+The runner builds `ProcessSnapshotSourceSmokeTest.exe`, refuses an effective Administrators token, waits for a complete baseline, starts a child process that remains alive across polling intervals, and checks inferred start/stop records for the exact child PID. It reports complete/missed samples, inferred events, queue drops, queue status and worker shutdown. The result is saved to `diagnostics\\process-snapshot-smoke.json` and included by `scripts/collect-support-bundle.ps1`. The harness is compiled in CI but is not executed there; only a user-run non-elevated Windows 11 result verifies actual Toolhelp behavior and cleanup.
+
 The ETW research document records the Windows session-control permission boundary and both manual WMI and ETW feasibility results. A real non-elevated Windows 11 run of the one-shot System Process Provider probe failed at StartTraceW with Win32 error 5 (ERROR_ACCESS_DENIED); no session was created, so provider enable/disable and event delivery were not tested. This is a negative control-plane result for that account and machine, not a universal restriction on ETW or all providers. The application ETW probe only inspects current-token SID membership: it does not elevate, adjust privileges, modify groups, install a service or start an ETW session. An experimental WMI worker is implemented separately and starts only when the user explicitly selects Start in Activity; a user-run attempt was denied at subscription startup on the same machine, while successful delivery and lifecycle behavior on an authorized account remain unverified.
 
 The shim does not validate the Windows SDK ABI, Windows linker behavior or live Windows runtime behavior.
