@@ -94,6 +94,14 @@ if (Test-Path -LiteralPath $wmiResult) {
         Set-Content -LiteralPath (Join-Path $workDir 'wmi-test-not-run.txt') -Encoding UTF8
 }
 
+$snapshotResult = Join-Path $diagnosticsDir 'process-snapshot-smoke.json'
+if (Test-Path -LiteralPath $snapshotResult) {
+    Copy-Item -LiteralPath $snapshotResult -Destination (Join-Path $workDir 'process-snapshot-smoke.json') -Force
+} else {
+    'Toolhelp polling runtime smoke test has not been run yet.' |
+        Set-Content -LiteralPath (Join-Path $workDir 'process-snapshot-test-not-run.txt') -Encoding UTF8
+}
+
 $zipPath = Join-Path $diagnosticsDir ("AppIsolation-support-" + $stamp + ".zip")
 Compress-Archive -Path (Join-Path $workDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
 Remove-Item -LiteralPath $workDir -Recurse -Force
