@@ -97,7 +97,7 @@ The settings reader is bounded to 1 MiB and rejects non-regular files and final-
 The one-shot probe is compiled by `scripts/build.ps1` and can be run manually from a **non-elevated** Windows PowerShell session after the build:
 
 ```powershell
-.\\dist\\EtwSystemProcessProviderProbe.exe
+.\dist\EtwSystemProcessProviderProbe.exe
 ```
 
 It refuses to run when the effective token belongs to the local Administrators role. It creates a uniquely named, temporary real-time system-logger session, attempts to enable only the System Process Provider's general process keyword, disables the provider and stops the session. The session uses two 64-KiB buffers and no ETL file. If `StartTraceW` fails, it does not attempt to stop or modify any existing session. It reports the Win32 status returned by each operation. No privilege, group, ACL, service, registry or policy changes are made.
