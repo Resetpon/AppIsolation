@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — reject incomplete process snapshots for Activity diffs
+
+- Do not compare a Toolhelp process table when it exceeds the 512-row ABI capacity; a truncated table can omit live processes and otherwise produce false exit events.
+- Preserve the last complete comparison baseline when a later refresh is truncated. If startup sees only a truncated table, show the inventory as incomplete but wait for a complete snapshot before establishing the Activity baseline.
+- Add Windows setup-contract regression checks for the truncation guard and baseline preservation.
+
 ## Unreleased — ETW System Process Provider access probe
 
 - Record the real non-elevated Windows 11 probe result: StartTraceW returned ERROR_ACCESS_DENIED (5), no session was created, and provider enable/disable/stop were not attempted. This is specific to the tested account and machine; event delivery was not tested.

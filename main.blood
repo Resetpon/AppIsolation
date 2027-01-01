@@ -1095,7 +1095,9 @@ fn draw_applications(s: State, mut v: ui.View<Msg>) {
             v.button("refresh", "Refresh snapshot", .RefreshProcesses)
         }
         if s.inventory.failed { v.text("error", "Windows could not enumerate the process snapshot.", ui.StyleId.none()) }
-        if s.refresh_failed { v.text("refresh-error", "Refresh or comparison failed; showing the previous successful snapshot.", ui.StyleId.none()) }
+        if s.refresh_failed {
+            v.text("refresh-error", if s.inventory.truncated && !s.has_snapshot { "The process table exceeds the 512-row limit; no Activity comparison baseline was created." } else { "Refresh or comparison failed; the previous complete snapshot remains the comparison baseline." }, ui.StyleId.none())
+        }
         if !s.inventory.failed {
             v.text("count", "${s.inventory.stored} shown · ${s.inventory.total} total · read-only", ui.StyleId.none())
             if s.inventory.truncated { v.text("truncated", "Display limit reached: only the first 512 entries are retained.", ui.StyleId.none()) }
@@ -1231,7 +1233,9 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         if s.normalized_pipeline_last_status != 0u32 {
             v.text("normalized-pipeline-error", "Native event-pipeline transfer status: ${s.normalized_pipeline_last_status}. Snapshot Activity remains available.", ui.StyleId.none())
         }
-        if s.refresh_failed { v.text("refresh-error", "The latest refresh was not accepted; the previous comparison baseline was retained.", ui.StyleId.none()) }
+        if s.refresh_failed {
+            v.text("refresh-error", if s.inventory.truncated && !s.has_snapshot { "The process table exceeds the 512-row limit; Activity will establish a baseline after a complete snapshot." } else { "The latest refresh was not accepted; the previous complete comparison baseline was retained." }, ui.StyleId.none())
+        }
         if s.event_capture_failed { v.text("diff-error", "Windows could not compare the two snapshots. No event records were added for that refresh.", ui.StyleId.none()) }
         if s.events.len() == 0u64 {
             if s.event_capture_failed {
@@ -1457,6 +1461,15 @@ pub fn main() -> u8 {
                         let next_inventory = collect_processes()
                         if next_inventory.failed {
                             s.refresh_failed = true
+                        } else if next_inventory.truncated || (s.has_snapshot && s.inventory.truncated) {
+                            // A partial Toolhelp table is not a valid comparison baseline:
+                            // diffing it can turn omitted rows into false process-exit events.
+                            if !s.has_snapshot {
+                                s.inventory = move next_inventory
+                                s.details = ProcessDetails {}
+                            }
+                            s.refresh_failed = true
+                            s.event_capture_failed = false
                         } else if s.has_snapshot && !s.inventory.failed {
                             let batch = collect_process_event_batch(
                                 s.inventory.rows.view_of(),

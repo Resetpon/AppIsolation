@@ -11,6 +11,7 @@ $wmiBuildPath = Join-Path $PSScriptRoot 'build-wmi-process-source-smoke.ps1'
 $etwProbeBuildPath = Join-Path $PSScriptRoot 'build-etw-system-process-provider-probe.ps1'
 $etwProbeSourcePath = Join-Path $root 'tests/windows/etw_system_process_provider_probe.c'
 $wmiSmokePath = Join-Path $root 'tests/windows/wmi_process_source_smoke_test.c'
+$mainBloodPath = Join-Path $root 'main.blood'
 $readmePath = Join-Path $root 'README.ru.md'
 $gitIgnorePath = Join-Path $root '.gitignore'
 $installBatPath = Join-Path $root 'INSTALL_WINDOWS.bat'
@@ -30,11 +31,14 @@ $wmiBuild = Get-Content -LiteralPath $wmiBuildPath -Raw
 $etwProbeBuild = Get-Content -LiteralPath $etwProbeBuildPath -Raw
 $etwProbeSource = Get-Content -LiteralPath $etwProbeSourcePath -Raw
 $wmiSmoke = Get-Content -LiteralPath $wmiSmokePath -Raw
+$mainBlood = Get-Content -LiteralPath $mainBloodPath -Raw
 $readme = Get-Content -LiteralPath $readmePath -Raw
 $gitIgnore = Get-Content -LiteralPath $gitIgnorePath -Raw
 $installBat = Get-Content -LiteralPath $installBatPath -Raw
 
 $checks = @(
+    @{ Name = 'Rejects truncated Toolhelp snapshots as Activity comparison inputs'; Passed = ($mainBlood.Contains('next_inventory.truncated || (s.has_snapshot && s.inventory.truncated)') -and $mainBlood.Contains('s.has_snapshot = true')) }
+    @{ Name = 'Does not replace a complete Activity baseline with a truncated process table'; Passed = ($mainBlood.Contains('if !s.has_snapshot {') -and $mainBlood.Contains('no Activity comparison baseline was created')) }
     @{ Name = 'Pins the Blood compiler to 0.0.28'; Passed = $setup.Contains('0.0.28') }
     @{ Name = 'Installs Git and LLVM through WinGet'; Passed = ($setup.Contains('Git.Git') -and $setup.Contains('LLVM.LLVM')) }
     @{ Name = 'Requires 64-bit Windows 11 x64'; Passed = ($setup.Contains('Is64BitOperatingSystem') -and $setup.Contains('PROCESSOR_ARCHITECTURE') -and $setup.Contains('BuildNumber')) }
