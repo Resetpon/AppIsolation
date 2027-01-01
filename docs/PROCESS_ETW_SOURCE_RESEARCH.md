@@ -139,3 +139,16 @@ No collector should be advertised as implemented until it passes real Windows 11
 `scripts/build-etw-system-process-provider-probe.ps1` compiles `tests/windows/etw_system_process_provider_probe.c`; the normal Windows build compiles it but does not execute it. Run `.\dist\EtwSystemProcessProviderProbe.exe` from a non-elevated PowerShell session. The executable verifies that the current token is not in the local Administrators role, creates a GUID-named real-time `EVENT_TRACE_SYSTEM_LOGGER_MODE` session, attempts to enable `SystemProcessProviderGuid` with `SYSTEM_PROCESS_KW_GENERAL`, disables the provider and stops only the session it created. It does not start the NT Kernel Logger, write an ETL file, alter privileges/groups/ACLs/policy or collect process command lines. If session creation fails, it does not touch any existing ETW session.
 
 The output explicitly sets `event_delivery_tested` to false. Even a successful StartTraceW + EnableTraceEx2 + disable + stop sequence proves only control-plane access for that account at that time. It does not prove that process records were delivered or decoded. A separate consumer and exact-PID child-process integration test would still be required before ETW can be considered a working process source.
+
+## Observed non-elevated Windows 11 ETW probe result
+
+A user-run execution of `dist\\EtwSystemProcessProviderProbe.exe` on the same Windows 11 machine/account used for the WMI diagnostics produced:
+
+```json
+{"test":"ETW System Process Provider access probe","administrator_role_detected":false,"session_started":false,"start_trace_status":5,"enable_provider_status":4294967295,"disable_provider_status":4294967295,"stop_trace_status":4294967295,"provider_guid":"{151f55dc-467d-471f-83b5-5f889d46ff66}","keyword":"SYSTEM_PROCESS_KW_GENERAL","event_delivery_tested":false,"system_configuration_changed":false}
+```
+
+`StartTraceW` returned Win32 error 5 (`ERROR_ACCESS_DENIED`) and no session was created. The remaining `4294967295` values are the probe's not-attempted sentinel because startup failed; they are not provider-enable or cleanup failures. The probe did not test event delivery, did not start or stop any pre-existing session, and did not change system configuration.
+
+This is a negative control-plane result for this non-elevated account and machine. It does not establish that every ETW provider or every standard Windows account is inaccessible. The proposed System Process Provider path is unavailable under the tested token/configuration; do not retry by elevating, changing privileges/groups, or modifying session/provider ACLs. Keep this provider disconnected and retain manual process snapshots as the working fallback while investigating alternatives that satisfy least privilege.
+
