@@ -91,3 +91,15 @@ The Blood test suite also exercises the typed settings codec and in-memory files
 - Returning to safe defaults when both primary and backup are invalid, without deleting either source file.
 
 The settings reader is bounded to 1 MiB and rejects non-regular files and final-component symlinks. These are unit-level MemFs tests; they do not replace a separate runtime test on a real Windows user profile directory.
+
+## ETW System Process Provider access probe
+
+The one-shot probe is compiled by `scripts/build.ps1` and can be run manually from a **non-elevated** Windows PowerShell session after the build:
+
+```powershell
+.\\dist\\EtwSystemProcessProviderProbe.exe
+```
+
+It refuses to run when the effective token belongs to the local Administrators role. It creates a uniquely named, temporary real-time system-logger session, attempts to enable only the System Process Provider's general process keyword, disables the provider and stops the session. The session uses two 64-KiB buffers and no ETL file. If `StartTraceW` fails, it does not attempt to stop or modify any existing session. It reports the Win32 status returned by each operation. No privilege, group, ACL, service, registry or policy changes are made.
+
+This probe tests session creation and provider enable/disable control only. It does **not** open a consumer, decode records, launch a child process or verify event delivery, payload semantics, completeness, loss or sustained resource use. A successful result is not sufficient to implement or advertise an ETW collector. The runtime result must be collected on the target Windows 11 standard-user account; CI only compiles the executable.
