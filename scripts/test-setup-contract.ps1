@@ -15,12 +15,13 @@ $processSnapshotSourcePath = Join-Path $root 'native/process_snapshot_source.c'
 $processSnapshotHeaderPath = Join-Path $root 'native/process_snapshot_source.h'
 $processSnapshotSmokePath = Join-Path $root 'tests/windows/process_snapshot_source_smoke_test.c'
 $processSnapshotBuildPath = Join-Path $PSScriptRoot 'build-process-snapshot-source-smoke.ps1'
+$processSnapshotTestPath = Join-Path $PSScriptRoot 'test-process-snapshot-source.ps1'
 $mainBloodPath = Join-Path $root 'main.blood'
 $readmePath = Join-Path $root 'README.ru.md'
 $gitIgnorePath = Join-Path $root '.gitignore'
 $installBatPath = Join-Path $root 'INSTALL_WINDOWS.bat'
 
-foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $wmiProbePath, $wmiBuildPath, $etwProbeBuildPath, $etwProbeSourcePath, $processSnapshotSourcePath, $processSnapshotHeaderPath, $processSnapshotSmokePath, $processSnapshotBuildPath, $readmePath, $gitIgnorePath, $installBatPath, $wmiSmokePath)) {
+foreach ($path in @($setupPath, $buildPath, $collectorPath, $wmiTestPath, $wmiProbePath, $wmiBuildPath, $etwProbeBuildPath, $etwProbeSourcePath, $processSnapshotSourcePath, $processSnapshotHeaderPath, $processSnapshotSmokePath, $processSnapshotBuildPath, $processSnapshotTestPath, $readmePath, $gitIgnorePath, $installBatPath, $wmiSmokePath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Setup contract test prerequisite is missing: $path"
     }
@@ -39,6 +40,7 @@ $processSnapshotSource = Get-Content -LiteralPath $processSnapshotSourcePath -Ra
 $processSnapshotHeader = Get-Content -LiteralPath $processSnapshotHeaderPath -Raw
 $processSnapshotSmoke = Get-Content -LiteralPath $processSnapshotSmokePath -Raw
 $processSnapshotBuild = Get-Content -LiteralPath $processSnapshotBuildPath -Raw
+$processSnapshotTest = Get-Content -LiteralPath $processSnapshotTestPath -Raw
 $mainBlood = Get-Content -LiteralPath $mainBloodPath -Raw
 $readme = Get-Content -LiteralPath $readmePath -Raw
 $gitIgnore = Get-Content -LiteralPath $gitIgnorePath -Raw
@@ -91,6 +93,9 @@ $checks = @(
     @{ Name = 'Snapshot source rejects truncated baselines and preserves source-loss state'; Passed = ($processSnapshotSource.Contains('current_count > AI_PROCESS_MAX_ROWS') -and $processSnapshotSource.Contains('source_loss_pending')) }
     @{ Name = 'Snapshot source retains resources when stop times out'; Passed = ($processSnapshotSource.Contains('WAIT_TIMEOUT) return AI_PROCESS_SNAPSHOT_SOURCE_STOP_TIMEOUT') -and $processSnapshotSource.Contains('ai_ps_remove_context(index, context)')) }
     @{ Name = 'Snapshot smoke harness refuses an elevated token and checks exact child PID start/stop'; Passed = ($processSnapshotSmoke.Contains('CheckTokenMembership') -and $processSnapshotSmoke.Contains('events[i].pid != pid') -and $processSnapshotSmoke.Contains('AI_EVENT_PROCESS_START') -and $processSnapshotSmoke.Contains('AI_EVENT_PROCESS_STOP')) }
+    @{ Name = 'Toolhelp smoke runner refuses an elevated PowerShell session and executes the native harness'; Passed = ($processSnapshotTest.Contains('WindowsBuiltInRole]::Administrator') -and $processSnapshotTest.Contains('non-elevated') -and $processSnapshotTest.Contains('ProcessSnapshotSourceSmokeTest.exe')) }
+    @{ Name = 'Toolhelp smoke runner saves machine results for the support bundle'; Passed = ($processSnapshotTest.Contains('process-snapshot-smoke.json') -and $processSnapshotTest.Contains('Tee-Object')) }
+    @{ Name = 'Support bundle includes the Toolhelp polling runtime result'; Passed = ($collector.Contains('process-snapshot-smoke.json') -and $collector.Contains('Toolhelp polling runtime smoke test has not been run yet')) }
     @{ Name = 'Snapshot smoke build initializes the MSVC x64 environment'; Passed = ($processSnapshotBuild.Contains('VsDevCmd.bat') -and $processSnapshotBuild.Contains('-host_arch=x64 -arch=x64') -and $processSnapshotBuild.Contains('-ladvapi32')) }
     @{ Name = 'Build compiles the opt-in ETW System Process Provider access probe'; Passed = $build.Contains('build-etw-system-process-provider-probe.ps1') }
     @{ Name = 'ETW probe build initializes the MSVC x64 environment'; Passed = ($etwProbeBuild.Contains('VsDevCmd.bat') -and $etwProbeBuild.Contains('-host_arch=x64 -arch=x64') -and $etwProbeBuild.Contains("'INCLUDE', 'LIB'")) }
