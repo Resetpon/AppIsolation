@@ -47,6 +47,12 @@ $installBat = Get-Content -LiteralPath $installBatPath -Raw
 $checks = @(
     @{ Name = 'Rejects truncated Toolhelp snapshots as Activity comparison inputs'; Passed = ($mainBlood.Contains('next_inventory.truncated') -and $mainBlood.Contains('s.has_snapshot = true')) }
     @{ Name = 'Does not replace a complete Activity baseline with a truncated process table'; Passed = ($mainBlood.Contains('if !s.has_snapshot {') -and $mainBlood.Contains('no Activity comparison baseline was created')) }
+    @{ Name = 'Activity exposes explicit Toolhelp polling Start/Stop controls'; Passed = ($mainBlood.Contains('StartProcessSnapshotSource') -and $mainBlood.Contains('StopProcessSnapshotSource')) }
+    @{ Name = 'Activity creates a dedicated PROCESS_SNAPSHOT queue and starts the native worker at the configured interval'; Passed = ($mainBlood.Contains('ProcessSnapshotSource.start(') -and $mainBlood.Contains('s.snapshot_interval_ms') -and $mainBlood.Contains('5u32,')) }
+    @{ Name = 'Activity polls worker metrics and drains its queue in bounded batches'; Passed = ($mainBlood.Contains('ProcessSnapshotSource.get_status(') -and $mainBlood.Contains('drain_snapshot_event_queue(') -and $mainBlood.Contains('OBSERVED_EVENT_TRANSFER_BATCH_CAPACITY')) }
+    @{ Name = 'Activity preserves worker handles after stop failure and destroys the queue only after successful stop'; Passed = ($mainBlood.Contains('ProcessSnapshotSource.stop(') -and $mainBlood.Contains('Keep both handles valid after timeout/failure') -and $mainBlood.Contains('EventPipeline.destroy(s.snapshot_queue_handle)')) }
+    @{ Name = 'Activity suppresses manual process deltas while the Toolhelp worker is active'; Passed = $mainBlood.Contains('s.snapshot_source_handle != 0u64 || s.snapshot_queue_handle != 0u64') }
+    @{ Name = 'Activity displays polling interval, sample loss, queue drops and last successful sample'; Passed = ($mainBlood.Contains('snapshot_last_success_text') -and $mainBlood.Contains('snapshot_missed_samples') -and $mainBlood.Contains('snapshot_queue_dropped')) }
     @{ Name = 'Pins the Blood compiler to 0.0.28'; Passed = $setup.Contains('0.0.28') }
     @{ Name = 'Installs Git and LLVM through WinGet'; Passed = ($setup.Contains('Git.Git') -and $setup.Contains('LLVM.LLVM')) }
     @{ Name = 'Requires 64-bit Windows 11 x64'; Passed = ($setup.Contains('Is64BitOperatingSystem') -and $setup.Contains('PROCESSOR_ARCHITECTURE') -and $setup.Contains('BuildNumber')) }
