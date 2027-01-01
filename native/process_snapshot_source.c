@@ -155,7 +155,6 @@ static int ai_ps_emit(
         return 0;
     }
     context->source_loss_pending = 0u;
-    atomic_fetch_add_explicit(&context->events_inferred, 1u, memory_order_relaxed);
     return 1;
 }
 
@@ -194,6 +193,10 @@ static DWORD WINAPI ai_ps_worker(LPVOID parameter) {
                 ai_ps_store_error(context, ERROR_INVALID_DATA);
             } else {
                 int push_failed = 0;
+                atomic_fetch_add_explicit(
+                    &context->events_inferred, (uint64_t)event_count + (uint64_t)dropped,
+                    memory_order_relaxed
+                );
                 if (dropped != 0u) context->source_loss_pending = 1u;
                 for (uint32_t i = 0u; i < event_count; ++i) {
                     if (!ai_ps_emit(context, &context->events[i])) {
