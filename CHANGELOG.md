@@ -2,6 +2,7 @@
 
 ## Unreleased — ETW System Process Provider access probe
 
+- Record the real non-elevated Windows 11 probe result: StartTraceW returned ERROR_ACCESS_DENIED (5), no session was created, and provider enable/disable/stop were not attempted. This is specific to the tested account and machine; event delivery was not tested.
 - Add a one-shot Windows diagnostic that attempts a uniquely named temporary system-logger session and enables only the System Process Provider general-process keyword.
 - Refuse to run from an effective Administrators token; report StartTraceW, EnableTraceEx2 enable/disable and ControlTraceW results separately.
 - Stop only the session created by the probe; do not start the NT Kernel Logger, write ETL files, adjust privileges, modify groups or change ACLs/policy.
