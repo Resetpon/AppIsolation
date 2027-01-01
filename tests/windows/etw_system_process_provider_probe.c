@@ -101,9 +101,12 @@ int main(void) {
         return 2;
     }
 
-    BYTE storage[sizeof(EVENT_TRACE_PROPERTIES) + sizeof(WCHAR) * 96];
-    ZeroMemory(storage, sizeof(storage));
-    EVENT_TRACE_PROPERTIES *properties = (EVENT_TRACE_PROPERTIES *)storage;
+    struct {
+        EVENT_TRACE_PROPERTIES properties;
+        WCHAR logger_name[96];
+    } storage;
+    ZeroMemory(&storage, sizeof(storage));
+    EVENT_TRACE_PROPERTIES *properties = &storage.properties;
     properties->Wnode.BufferSize = (ULONG)sizeof(storage);
     properties->Wnode.Guid = session_guid;
     properties->Wnode.ClientContext = 1u; /* QPC clock */
@@ -115,11 +118,11 @@ int main(void) {
     properties->LoggerNameOffset = (ULONG)sizeof(EVENT_TRACE_PROPERTIES);
 
     const size_t name_bytes = (wcslen(session_name) + 1u) * sizeof(WCHAR);
-    if (properties->LoggerNameOffset + name_bytes > sizeof(storage)) {
+    if (name_bytes > sizeof(storage.logger_name)) {
         fwprintf(stderr, L"ETW session name exceeds property storage.\n");
         return 2;
     }
-    memcpy(storage + properties->LoggerNameOffset, session_name, name_bytes);
+    memcpy(storage.logger_name, session_name, name_bytes);
 
     start_status = StartTraceW(&session_handle, session_name, properties);
     if (start_status != ERROR_SUCCESS) {
