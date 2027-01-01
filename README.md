@@ -115,7 +115,7 @@ cd $HOME\AppIsolation
 .\scripts\collect-support-bundle.ps1
 ```
 
-The Toolhelp polling test launches a child process, checks inferred start/stop events for its exact PID, reports sampling and queue counters, and saves `diagnostics\\process-snapshot-smoke.json`. It refuses an elevated session and makes no system security changes. The WMI test is independent and may report Access Denied on systems where the current account cannot subscribe.
+The Toolhelp polling test launches a child process, checks inferred start/stop events for its exact PID, reports sampling and queue counters, and saves `diagnostics\process-snapshot-smoke.json`. It refuses an elevated session and makes no system security changes. The WMI test is independent and may report Access Denied on systems where the current account cannot subscribe.
 
 Attach the generated `diagnostics\AppIsolation-support-*.zip` to a ChatGPT message for diagnostics. It contains tool versions, Git revision/status, the build log and WMI/Toolhelp JSON results. It does not grant ChatGPT direct access to the computer.
 
