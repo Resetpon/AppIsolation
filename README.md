@@ -106,15 +106,18 @@ Set-Location $repo
 
 The installer validates Windows 11 x64 and 64-bit PowerShell, installs or upgrades LLVM (Clang 16+ and lld-link), Visual Studio Build Tools with the C++ workload, Windows 11 SDK 26100 and the MSVC x64 compiler, then installs Blood 0.0.28, runs checks and builds `dist\AppIsolation.exe`. It adds the SDK to an existing Visual Studio installation when it is missing. After cloning the repository, you can also double-click `INSTALL_WINDOWS.bat`; it delegates to the same setup script. Visual Studio Installer may request UAC elevation.
 
-Afterward, run the real WMI worker smoke test from a **normal, non-elevated** PowerShell session:
+Afterward, run the native process-observation smoke tests from a **normal, non-elevated** PowerShell session:
 
 ```powershell
 cd $HOME\AppIsolation
+.\scripts\test-process-snapshot-source.ps1
 .\scripts\test-wmi-process-source.ps1
 .\scripts\collect-support-bundle.ps1
 ```
 
-Attach the generated `diagnostics\AppIsolation-support-*.zip` to a ChatGPT message for diagnostics. It contains tool versions, Git revision/status, the build log and WMI JSON result. It does not grant ChatGPT direct access to the computer.
+The Toolhelp polling test launches a child process, checks inferred start/stop events for its exact PID, reports sampling and queue counters, and saves `diagnostics\\process-snapshot-smoke.json`. It refuses an elevated session and makes no system security changes. The WMI test is independent and may report Access Denied on systems where the current account cannot subscribe.
+
+Attach the generated `diagnostics\AppIsolation-support-*.zip` to a ChatGPT message for diagnostics. It contains tool versions, Git revision/status, the build log and WMI/Toolhelp JSON results. It does not grant ChatGPT direct access to the computer.
 
 ## Principles
 
