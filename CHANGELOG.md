@@ -4,7 +4,9 @@
 
 - Add a dedicated Toolhelp32 polling worker with an independent `PROCESS_SNAPSHOT` queue/session, 500–60,000 ms interval validation, complete-snapshot baseline handling, PID + creation-time diff reuse, source-loss flags, bounded counters and retryable joined shutdown.
 - Add a Windows smoke harness that refuses an elevated token and verifies start/stop observations for an exact child PID; compile it in the canonical Windows build.
-- Keep the source unexposed in Activity until UI controls, bounded draining and real non-elevated Windows 11 validation are complete.
+- Expose explicit Activity Start/Stop controls, a dedicated bounded queue, a separate inferred-event timeline and source diagnostics; suppress manual refresh deltas while the polling worker is active to avoid duplicate-looking events.
+- Drain at most 256 records per Activity Refresh and drain remaining records only after the worker has been joined. Preserve source/queue handles after stop timeout so cleanup can be retried.
+- Keep real non-elevated Windows 11 runtime validation pending; CI compiles the smoke harness but does not execute it.
 
 ## Unreleased — reject incomplete process snapshots for Activity diffs
 
