@@ -267,6 +267,7 @@ struct State {
     snapshot_events_inferred: u64 = 0u64,
     snapshot_queue_dropped: u64 = 0u64,
     snapshot_last_success_utc_100ns: u64 = 0u64,
+    snapshot_last_success_display: str = "No complete sample yet",
     snapshot_last_queue_status: u32 = 0u32,
     snapshot_events: Vec<ProcessEvent> = [],
     snapshot_normalized_events: Vec<ObservedEvent> = [],
@@ -888,7 +889,7 @@ fn drain_snapshot_event_queue(queue_handle: u64, requested_capacity: u64) -> Sna
     }
 }
 
-fn snapshot_last_success_text(timestamp: u64) -> str needs { WinProbe } {
+fn format_snapshot_last_success(timestamp: u64) -> str needs { WinProbe } {
     if timestamp == 0u64 { return "No complete sample yet" }
     let formatted = [0u16; 25]
     let status = WinProbe.format_utc_filetime(timestamp, mut formatted)
@@ -1309,7 +1310,7 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         }
         if s.snapshot_queue_handle != 0u64 || s.snapshot_samples_completed > 0u64 || s.snapshot_start_stop_status != 0u32 {
             v.text("snapshot-counters", "${s.snapshot_interval_ms} ms · ${s.snapshot_samples_completed} complete samples · ${s.snapshot_missed_samples} missed/incomplete · ${s.snapshot_events_inferred} inferred · ${s.snapshot_queue_dropped} queue drops · queue status ${s.snapshot_last_queue_status}", ui.StyleId.none())
-            v.text("snapshot-last-success", "Last complete sample UTC: ${snapshot_last_success_text(s.snapshot_last_success_utc_100ns)} · Win32 ${s.snapshot_win32_error}", ui.StyleId.none())
+            v.text("snapshot-last-success", "Last complete sample UTC: ${s.snapshot_last_success_display} · Win32 ${s.snapshot_win32_error}", ui.StyleId.none())
             v.text("snapshot-note", "Toolhelp polling infers changes between complete snapshots. Short-lived processes between polls can be missed; this is not real-time monitoring.", ui.StyleId.none())
         } else {
             v.text("snapshot-note", "Toolhelp polling is not started automatically. It uses a separate bounded PROCESS_SNAPSHOT queue and does not require WMI subscription access.", ui.StyleId.none())
@@ -1780,6 +1781,7 @@ pub fn main() -> u8 {
                                 s.snapshot_events_inferred = events_inferred
                                 s.snapshot_queue_dropped = queue_dropped
                                 s.snapshot_last_success_utc_100ns = last_success_utc_100ns
+                                s.snapshot_last_success_display = format_snapshot_last_success(last_success_utc_100ns)
                                 s.snapshot_last_queue_status = last_queue_status
                             } else {
                                 s.snapshot_start_stop_status = source_status
@@ -2033,6 +2035,7 @@ pub fn main() -> u8 {
                                     s.snapshot_events_inferred = 0u64
                                     s.snapshot_queue_dropped = 0u64
                                     s.snapshot_last_success_utc_100ns = 0u64
+                                    s.snapshot_last_success_display = "No complete sample yet"
                                     s.snapshot_last_queue_status = 0u32
                                 }
                             }
@@ -2068,6 +2071,7 @@ pub fn main() -> u8 {
                                 s.snapshot_events_inferred = events_inferred
                                 s.snapshot_queue_dropped = queue_dropped
                                 s.snapshot_last_success_utc_100ns = last_success_utc_100ns
+                                s.snapshot_last_success_display = format_snapshot_last_success(last_success_utc_100ns)
                                 s.snapshot_last_queue_status = last_queue_status
                             } else {
                                 s.snapshot_start_stop_status = status_result
