@@ -97,6 +97,13 @@ struct WmiEventBatch {
     batches: u64 = 0u64,
     status: u32 = 0u32,
 }
+struct SnapshotEventBatch {
+    normalized_rows: Vec<ObservedEvent> = [],
+    display_rows: Vec<ProcessEvent> = [],
+    stored: u64 = 0u64,
+    batches: u64 = 0u64,
+    status: u32 = 0u32,
+}
 struct NormalizedEventHistory {
     rows: Vec<ObservedEvent> = [],
     pruned: u64 = 0u64,
@@ -186,6 +193,12 @@ extern service WmiProcessSource {
     fn stop(source_handle: u64, timeout_ms: u32, mut win32_error: u32, mut hresult: i32) -> u32 = "ai_wmi_process_source_stop"
 }
 
+extern service ProcessSnapshotSource {
+    fn start(queue_handle: u64, interval_ms: u32, mut source_handle: u64, mut win32_error: u32) -> u32 = "ai_process_snapshot_source_start"
+    fn get_status(source_handle: u64, mut state: u32, mut win32_error: u32, mut samples_completed: u64, mut missed_samples: u64, mut events_inferred: u64, mut queue_dropped: u64, mut last_success_utc_100ns: u64, mut last_queue_status: u32) -> u32 = "ai_process_snapshot_source_get_status"
+    fn stop(source_handle: u64, timeout_ms: u32, mut win32_error: u32) -> u32 = "ai_process_snapshot_source_stop"
+}
+
 extern service WinProbe {
     fn process_count() -> u32 = "ai_process_count"
     fn process_snapshot(mut rows: [ProcessRecord]) -> u32 = "ai_process_snapshot"
@@ -206,6 +219,7 @@ enum Msg {
     ToggleFileWriteBlock, ToggleRegistryWriteBlock, ToggleChildProcessBlock,
     ResetPolicy, CreateOrSelectProfile, SelectAppProfile(u64), UseGlobalPolicy,
     StartWmiSource, StopWmiSource,
+    StartProcessSnapshotSource, StopProcessSnapshotSource,
 }
 
 struct State {
@@ -241,6 +255,24 @@ struct State {
     wmi_normalized_event_history_pruned: u64 = 0u64,
     wmi_event_total: u64 = 0u64,
     wmi_event_history_pruned: u64 = 0u64,
+    snapshot_source_handle: u64 = 0u64,
+    snapshot_queue_handle: u64 = 0u64,
+    snapshot_session_counter: u64 = 0u64,
+    snapshot_source_state: u32 = 0u32,
+    snapshot_start_stop_status: u32 = 0u32,
+    snapshot_win32_error: u32 = 0u32,
+    snapshot_interval_ms: u32 = 1000u32,
+    snapshot_samples_completed: u64 = 0u64,
+    snapshot_missed_samples: u64 = 0u64,
+    snapshot_events_inferred: u64 = 0u64,
+    snapshot_queue_dropped: u64 = 0u64,
+    snapshot_last_success_utc_100ns: u64 = 0u64,
+    snapshot_last_queue_status: u32 = 0u32,
+    snapshot_events: Vec<ProcessEvent> = [],
+    snapshot_normalized_events: Vec<ObservedEvent> = [],
+    snapshot_event_total: u64 = 0u64,
+    snapshot_event_history_pruned: u64 = 0u64,
+    snapshot_normalized_event_history_pruned: u64 = 0u64,
     compared_snapshots: u64 = 0u64,
     has_snapshot: bool = false,
     refresh_failed: bool = false,
@@ -813,6 +845,59 @@ fn drain_wmi_event_queue(queue_handle: u64, requested_capacity: u64) -> WmiEvent
     }
 }
 
+fn drain_snapshot_event_queue(queue_handle: u64, requested_capacity: u64) -> SnapshotEventBatch needs { EventPipeline, WinProbe } {
+    if queue_handle == 0u64 || requested_capacity == 0u64 {
+        return SnapshotEventBatch { status: 1u32 }
+    }
+    let capacity = std.num.min(
+        requested_capacity,
+        OBSERVED_EVENT_QUEUE_RECORD_CAPACITY.to_u64(),
+    )
+    let rows: Vec<ObservedEvent> = Vec.with_capacity(capacity)
+    for _i in 0u64..capacity {
+        rows.push(blank_observed_event())
+    }
+    let empty_payload: Vec<u8> = Vec.new()
+    let received: u64 = 0u64
+    let payload_bytes: u64 = 0u64
+    let pop_status = EventPipeline.pop_batch(
+        queue_handle,
+        mut rows,
+        capacity,
+        mut empty_payload,
+        0u64,
+        mut received,
+        mut payload_bytes,
+    )
+    if pop_status == 1u32 {
+        return SnapshotEventBatch { status: 0u32 }
+    }
+    if pop_status != 0u32 || payload_bytes != 0u64 || received > capacity {
+        return SnapshotEventBatch { status: pop_status }
+    }
+    let display_rows: Vec<ProcessEvent> = Vec.with_capacity(received)
+    for i in 0u64..received {
+        display_rows.push(normalized_event_to_process_event(rows[i]))
+    }
+    SnapshotEventBatch {
+        normalized_rows: move rows,
+        display_rows: move display_rows,
+        stored: received,
+        batches: if received > 0u64 { 1u64 } else { 0u64 },
+        status: 0u32,
+    }
+}
+
+fn snapshot_last_success_text(timestamp: u64) -> str needs { WinProbe } {
+    if timestamp == 0u64 { return "No complete sample yet" }
+    let formatted = [0u16; 25]
+    let status = WinProbe.format_utc_filetime(timestamp, mut formatted)
+    if status != 0u32 { return "Timestamp formatting unavailable" }
+    let length: u64 = 0u64
+    while length < 25u64 && formatted[length] != 0u16 { length += 1u64 }
+    std.utf16.utf16_to_utf8_lossy(formatted[0..length])
+}
+
 fn wmi_source_status_text(state: u32) -> str {
     match state {
         0u32 => "Disabled",
@@ -1210,6 +1295,24 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
         }
         v.text("status", "SNAPSHOT DELTAS  ·  NOT REAL-TIME", ui.StyleId.none())
         v.text("description", "Manual snapshot deltas are not real-time. Optional WMI can observe process start/stop events on a worker; press Refresh to transfer its bounded queue into this view.", ui.StyleId.none())
+        v.row("snapshot-controls", ui.Box { gap: 10.0, h: .Fixed(32.0), align: .Center }) { mut v =>
+            v.text("snapshot-control-label", if s.snapshot_queue_handle == 0u64 { "Toolhelp polling · opt-in · 1 s" } else { "Toolhelp · ${wmi_source_status_text(s.snapshot_source_state)}" }, ui.StyleId.none())
+            if s.snapshot_source_handle == 0u64 && s.snapshot_queue_handle == 0u64 {
+                v.button("snapshot-start", "Start process polling", .StartProcessSnapshotSource)
+            } else {
+                v.button("snapshot-stop", "Stop polling / cleanup", .StopProcessSnapshotSource)
+            }
+        }
+        if s.snapshot_queue_handle != 0u64 {
+            v.text("snapshot-counters", "${s.snapshot_interval_ms} ms · ${s.snapshot_samples_completed} complete samples · ${s.snapshot_missed_samples} missed/incomplete · ${s.snapshot_events_inferred} inferred · ${s.snapshot_queue_dropped} queue drops · queue status ${s.snapshot_last_queue_status}", ui.StyleId.none())
+            v.text("snapshot-last-success", "Last complete sample UTC: ${snapshot_last_success_text(s.snapshot_last_success_utc_100ns)} · Win32 ${s.snapshot_win32_error}", ui.StyleId.none())
+            v.text("snapshot-note", "Toolhelp polling infers changes between complete snapshots. Short-lived processes between polls can be missed; this is not real-time monitoring.", ui.StyleId.none())
+        } else {
+            v.text("snapshot-note", "Toolhelp polling is not started automatically. It uses a separate bounded PROCESS_SNAPSHOT queue and does not require WMI subscription access.", ui.StyleId.none())
+        }
+        if s.snapshot_start_stop_status != 0u32 || s.snapshot_win32_error != 0u32 {
+            v.text("snapshot-source-error", "Snapshot source status ${s.snapshot_start_stop_status} · Win32 ${s.snapshot_win32_error}", ui.StyleId.none())
+        }
         v.row("wmi-controls", ui.Box { gap: 10.0, h: .Fixed(32.0), align: .Center }) { mut v =>
             v.text("wmi-control-label", if s.wmi_queue_handle == 0u64 { "WMI process notifications · opt-in" } else { "WMI · ${wmi_source_status_text(s.wmi_source_state)}" }, ui.StyleId.none())
             if s.wmi_source_handle == 0u64 && s.wmi_queue_handle == 0u64 {
@@ -1262,6 +1365,30 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
+        if s.snapshot_events.len() > 0u64 {
+            v.text("snapshot-event-title", "TOOLHELP POLLING · INFERRED PROCESS CHANGES", ui.StyleId.none())
+            v.scroll("snapshot-activity-list", ui.Box { h: .Fixed(190.0), gap: 8.0 }) { mut v =>
+                for i in 0u64..s.snapshot_events.len() {
+                    let event = s.snapshot_events[s.snapshot_events.len() - 1u64 - i]
+                    let normalized_event = s.snapshot_normalized_events[s.snapshot_normalized_events.len() - 1u64 - i]
+                    let event_time = process_event_time(event)
+                    v.row_ix(i, ui.Box { h: .Fixed(78.0), gap: 3.0 }) { mut v =>
+                        v.row("snapshot-event-heading", ui.Box { gap: 10.0, h: .Fixed(22.0), align: .Center }) { mut v =>
+                            v.text("snapshot-event-kind", if event.kind == 1u32 { "PROCESS START INFERRED" } else { "PROCESS EXIT INFERRED" }, ui.StyleId.none())
+                            v.text("snapshot-event-name", "Image name not retained by this source", ui.StyleId.none())
+                        }
+                        v.text("snapshot-event-pid", "PID ${event.pid} · PPID ${event.parent_pid}", ui.StyleId.none())
+                        v.text("snapshot-event-time", if event_time == "" { "Detection time unavailable" } else { "Detected UTC: ${event_time}" }, ui.StyleId.none())
+                        v.text("snapshot-event-identity", if event.identity_status == 1u32 { "Creation FILETIME captured" } else { "Best-effort identity · creation FILETIME unavailable" }, ui.StyleId.none())
+                        if (normalized_event.flags & 8u32) != 0u32 {
+                            v.text("snapshot-event-loss", "SOURCE LOSS · one or more sampling or queue observations were missed", ui.StyleId.none())
+                        } else if (normalized_event.flags & 16u32) != 0u32 {
+                            v.text("snapshot-event-partial", "PARTIAL · process identity is not fully verified", ui.StyleId.none())
+                        }
+                    }
+                }
+            }
+        }
         if s.wmi_events.len() > 0u64 {
             v.text("wmi-event-title", "WMI PROCESS START / STOP EVENTS · PROVIDER TIME", ui.StyleId.none())
             v.scroll("wmi-activity-list", ui.Box { h: .Fixed(190.0), gap: 8.0 }) { mut v =>
@@ -1286,7 +1413,7 @@ fn draw_activity(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.text("activity-scope", "Manual snapshot deltas and WMI process notifications are separate sources. WMI coverage depends on the local provider and account permissions; no file/registry/UDP/IPv6/per-connection events are collected.", ui.StyleId.none())
+        v.text("activity-scope", "Manual refresh deltas, Toolhelp polling and WMI notifications are separate sources. Toolhelp events are inferred between complete snapshots; WMI depends on local provider permissions. No file/registry/UDP/IPv6/per-connection events are collected.", ui.StyleId.none())
     }
 }
 fn policy_decision_text(decision: appisolation.policy.Decision) -> str {
@@ -1438,7 +1565,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 pub fn main() -> u8 {
-    provide { WinProbe, EventPipeline, WmiProcessSource, std.sys.Host } {
+    provide { WinProbe, EventPipeline, WmiProcessSource, ProcessSnapshotSource, std.sys.Host } {
         let inventory = collect_processes()
         let etw_access = collect_etw_access()
         let has_snapshot = !inventory.failed
@@ -1470,6 +1597,14 @@ pub fn main() -> u8 {
                             }
                             s.refresh_failed = true
                             s.event_capture_failed = false
+                        } else if s.snapshot_source_handle != 0u64 || s.snapshot_queue_handle != 0u64 {
+                            // While the polling worker is active, keep the manual inventory fresh
+                            // but suppress its separate deltas to avoid duplicate-looking events.
+                            s.inventory = move next_inventory
+                            s.has_snapshot = true
+                            s.refresh_failed = false
+                            s.event_capture_failed = false
+                            s.details = ProcessDetails {}
                         } else if s.has_snapshot && !s.inventory.failed && !s.inventory.truncated {
                             let batch = collect_process_event_batch(
                                 s.inventory.rows.view_of(),
@@ -1611,6 +1746,95 @@ pub fn main() -> u8 {
                                     s.wmi_event_history_pruned + display_history.pruned
                                 s.wmi_event_total = s.wmi_event_total + wmi_batch.stored
                                 s.wmi_last_queue_status = 0u32
+                            }
+                        }
+                        if s.snapshot_source_handle != 0u64 {
+                            let source_state: u32 = 0u32
+                            let source_win32_error: u32 = 0u32
+                            let samples_completed: u64 = 0u64
+                            let missed_samples: u64 = 0u64
+                            let events_inferred: u64 = 0u64
+                            let queue_dropped: u64 = 0u64
+                            let last_success_utc_100ns: u64 = 0u64
+                            let last_queue_status: u32 = 0u32
+                            let source_status = ProcessSnapshotSource.get_status(
+                                s.snapshot_source_handle,
+                                mut source_state,
+                                mut source_win32_error,
+                                mut samples_completed,
+                                mut missed_samples,
+                                mut events_inferred,
+                                mut queue_dropped,
+                                mut last_success_utc_100ns,
+                                mut last_queue_status,
+                            )
+                            if source_status == 0u32 {
+                                s.snapshot_source_state = source_state
+                                s.snapshot_win32_error = source_win32_error
+                                s.snapshot_samples_completed = samples_completed
+                                s.snapshot_missed_samples = missed_samples
+                                s.snapshot_events_inferred = events_inferred
+                                s.snapshot_queue_dropped = queue_dropped
+                                s.snapshot_last_success_utc_100ns = last_success_utc_100ns
+                                s.snapshot_last_queue_status = last_queue_status
+                            } else {
+                                s.snapshot_start_stop_status = source_status
+                            }
+                        }
+
+                        if s.snapshot_queue_handle != 0u64 {
+                            let metrics = [ObservedEventQueueMetrics {
+                                queued_records: 0u64,
+                                queued_bytes: 0u64,
+                                dropped_records: 0u64,
+                                invalid_records: 0u64,
+                                duplicate_sequences: 0u64,
+                                high_water_records: 0u64,
+                                high_water_bytes: 0u64,
+                            }]
+                            if EventPipeline.get_metrics(s.snapshot_queue_handle, mut metrics) == 0u32 {
+                                s.snapshot_queue_dropped = std.num.max(s.snapshot_queue_dropped, metrics[0].dropped_records)
+                            }
+                            let snapshot_batch = drain_snapshot_event_queue(
+                                s.snapshot_queue_handle,
+                                OBSERVED_EVENT_TRANSFER_BATCH_CAPACITY,
+                            )
+                            if snapshot_batch.status != 0u32 {
+                                s.normalized_pipeline_failures = s.normalized_pipeline_failures + 1u64
+                                s.normalized_pipeline_last_status = snapshot_batch.status
+                                s.snapshot_last_queue_status = snapshot_batch.status
+                            } else if snapshot_batch.stored > 0u64 {
+                                let normalized_history = append_normalized_event_history(
+                                    s.normalized_events.view_of(),
+                                    snapshot_batch.normalized_rows.view_of(),
+                                    snapshot_batch.stored,
+                                )
+                                s.normalized_events = move normalized_history.rows
+                                s.normalized_event_history_pruned =
+                                    s.normalized_event_history_pruned + normalized_history.pruned
+                                s.normalized_event_total = s.normalized_event_total + snapshot_batch.stored
+                                s.normalized_pipeline_batches = s.normalized_pipeline_batches + snapshot_batch.batches
+                                s.normalized_pipeline_last_status = 0u32
+
+                                let source_history = append_normalized_event_history(
+                                    s.snapshot_normalized_events.view_of(),
+                                    snapshot_batch.normalized_rows.view_of(),
+                                    snapshot_batch.stored,
+                                )
+                                s.snapshot_normalized_events = move source_history.rows
+                                s.snapshot_normalized_event_history_pruned =
+                                    s.snapshot_normalized_event_history_pruned + source_history.pruned
+
+                                let display_history = append_process_event_history(
+                                    s.snapshot_events.view_of(),
+                                    snapshot_batch.display_rows.view_of(),
+                                    snapshot_batch.stored,
+                                )
+                                s.snapshot_events = move display_history.rows
+                                s.snapshot_event_history_pruned =
+                                    s.snapshot_event_history_pruned + display_history.pruned
+                                s.snapshot_event_total = s.snapshot_event_total + snapshot_batch.stored
+                                s.snapshot_last_queue_status = 0u32
                             }
                         }
                     }
@@ -1755,6 +1979,140 @@ pub fn main() -> u8 {
                             } else {
                                 s.wmi_start_stop_status = final_batch.status
                                 s.wmi_source_state = 4u32
+                            }
+                        }
+                    }
+                    .StartProcessSnapshotSource => {
+                        if s.snapshot_source_handle != 0u64 || s.snapshot_queue_handle != 0u64
+                            || s.wmi_source_handle != 0u64 || s.wmi_queue_handle != 0u64 {
+                            s.snapshot_start_stop_status = 1u32
+                        } else if s.snapshot_session_counter == 18446744073709551615u64 {
+                            s.snapshot_start_stop_status = 11u32
+                            s.snapshot_source_state = 5u32
+                        } else {
+                            let session_id = s.snapshot_session_counter + 1u64
+                            let queue_status: u32 = 0u32
+                            let queue_handle = EventPipeline.create(
+                                5u32,
+                                session_id,
+                                OBSERVED_EVENT_QUEUE_RECORD_CAPACITY,
+                                OBSERVED_EVENT_QUEUE_STORAGE_CAPACITY,
+                                mut queue_status,
+                            )
+                            if queue_handle == 0u64 {
+                                s.snapshot_start_stop_status = queue_status
+                                s.snapshot_source_state = 5u32
+                            } else {
+                                let source_handle: u64 = 0u64
+                                let win32_error: u32 = 0u32
+                                let start_status = ProcessSnapshotSource.start(
+                                    queue_handle,
+                                    s.snapshot_interval_ms,
+                                    mut source_handle,
+                                    mut win32_error,
+                                )
+                                if start_status != 0u32 || source_handle == 0u64 {
+                                    let _destroy_status = EventPipeline.destroy(queue_handle)
+                                    s.snapshot_start_stop_status = start_status
+                                    s.snapshot_win32_error = win32_error
+                                    s.snapshot_source_state = 5u32
+                                } else {
+                                    s.snapshot_queue_handle = queue_handle
+                                    s.snapshot_source_handle = source_handle
+                                    s.snapshot_session_counter = session_id
+                                    s.snapshot_source_state = 1u32
+                                    s.snapshot_start_stop_status = 0u32
+                                    s.snapshot_win32_error = 0u32
+                                    s.snapshot_samples_completed = 0u64
+                                    s.snapshot_missed_samples = 0u64
+                                    s.snapshot_events_inferred = 0u64
+                                    s.snapshot_queue_dropped = 0u64
+                                    s.snapshot_last_success_utc_100ns = 0u64
+                                    s.snapshot_last_queue_status = 0u32
+                                }
+                            }
+                        }
+                    }
+                    .StopProcessSnapshotSource => {
+                        if s.snapshot_source_handle != 0u64 {
+                            let win32_error: u32 = 0u32
+                            let stop_status = ProcessSnapshotSource.stop(
+                                s.snapshot_source_handle,
+                                5000u32,
+                                mut win32_error,
+                            )
+                            s.snapshot_start_stop_status = stop_status
+                            s.snapshot_win32_error = win32_error
+                            if stop_status == 0u32 {
+                                s.snapshot_source_handle = 0u64
+                                s.snapshot_source_state = 0u32
+                            } else {
+                                // Keep both handles valid after timeout/failure; retry Stop.
+                                s.snapshot_source_state = 4u32
+                            }
+                        }
+                        if s.snapshot_source_handle == 0u64 && s.snapshot_queue_handle != 0u64 {
+                            let final_batch = drain_snapshot_event_queue(
+                                s.snapshot_queue_handle,
+                                OBSERVED_EVENT_QUEUE_RECORD_CAPACITY.to_u64(),
+                            )
+                            if final_batch.status == 0u32 {
+                                if final_batch.stored > 0u64 {
+                                    let normalized_history = append_normalized_event_history(
+                                        s.normalized_events.view_of(),
+                                        final_batch.normalized_rows.view_of(),
+                                        final_batch.stored,
+                                    )
+                                    s.normalized_events = move normalized_history.rows
+                                    s.normalized_event_history_pruned =
+                                        s.normalized_event_history_pruned + normalized_history.pruned
+                                    s.normalized_event_total = s.normalized_event_total + final_batch.stored
+                                    s.normalized_pipeline_batches = s.normalized_pipeline_batches + final_batch.batches
+                                    s.normalized_pipeline_last_status = 0u32
+
+                                    let source_history = append_normalized_event_history(
+                                        s.snapshot_normalized_events.view_of(),
+                                        final_batch.normalized_rows.view_of(),
+                                        final_batch.stored,
+                                    )
+                                    s.snapshot_normalized_events = move source_history.rows
+                                    s.snapshot_normalized_event_history_pruned =
+                                        s.snapshot_normalized_event_history_pruned + source_history.pruned
+
+                                    let display_history = append_process_event_history(
+                                        s.snapshot_events.view_of(),
+                                        final_batch.display_rows.view_of(),
+                                        final_batch.stored,
+                                    )
+                                    s.snapshot_events = move display_history.rows
+                                    s.snapshot_event_history_pruned =
+                                        s.snapshot_event_history_pruned + display_history.pruned
+                                    s.snapshot_event_total = s.snapshot_event_total + final_batch.stored
+                                }
+                                let final_metrics = [ObservedEventQueueMetrics {
+                                    queued_records: 0u64,
+                                    queued_bytes: 0u64,
+                                    dropped_records: 0u64,
+                                    invalid_records: 0u64,
+                                    duplicate_sequences: 0u64,
+                                    high_water_records: 0u64,
+                                    high_water_bytes: 0u64,
+                                }]
+                                if EventPipeline.get_metrics(s.snapshot_queue_handle, mut final_metrics) == 0u32 {
+                                    s.snapshot_queue_dropped = final_metrics[0].dropped_records
+                                }
+                                let destroy_status = EventPipeline.destroy(s.snapshot_queue_handle)
+                                if destroy_status == 0u32 {
+                                    s.snapshot_queue_handle = 0u64
+                                    s.snapshot_source_state = 0u32
+                                    s.snapshot_start_stop_status = 0u32
+                                } else {
+                                    s.snapshot_start_stop_status = destroy_status
+                                    s.snapshot_source_state = 4u32
+                                }
+                            } else {
+                                s.snapshot_start_stop_status = final_batch.status
+                                s.snapshot_source_state = 4u32
                             }
                         }
                     }
