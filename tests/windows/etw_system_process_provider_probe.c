@@ -15,15 +15,34 @@ static const GUID AI_SYSTEM_PROCESS_PROVIDER = {
     {0x83, 0xb5, 0x5f, 0x88, 0x9d, 0x46, 0xff, 0x66}
 };
 
+static int ai_is_administrator(DWORD *error_out) {
+    BYTE sid_storage[SECURITY_MAX_SID_SIZE];
+    DWORD sid_size = (DWORD)sizeof(sid_storage);
+    BOOL is_member = FALSE;
+    if (error_out == NULL) return -1;
+    *error_out = ERROR_SUCCESS;
+    if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, (PSID)sid_storage, &sid_size)) {
+        *error_out = GetLastError();
+        return -1;
+    }
+    if (!CheckTokenMembership(NULL, (PSID)sid_storage, &is_member)) {
+        *error_out = GetLastError();
+        return -1;
+    }
+    return is_member ? 1 : 0;
+}
+
 static void print_result(
     ULONG start_status,
     ULONG enable_status,
     ULONG disable_status,
     ULONG stop_status,
-    int session_started
+    int session_started,
+    int administrator_role_detected
 ) {
     wprintf(
         L"{\"test\":\"ETW System Process Provider access probe\","
+        L"\"administrator_role_detected\":%s,"
         L"\"session_started\":%s,"
         L"\"start_trace_status\":%lu,"
         L"\"enable_provider_status\":%lu,"
@@ -33,6 +52,7 @@ static void print_result(
         L"\"keyword\":\"SYSTEM_PROCESS_KW_GENERAL\","
         L"\"event_delivery_tested\":false,"
         L"\"system_configuration_changed\":false}\n",
+        administrator_role_detected ? L"true" : L"false",
         session_started ? L"true" : L"false",
         (unsigned long)start_status,
         (unsigned long)enable_status,
@@ -42,12 +62,24 @@ static void print_result(
 }
 
 int main(void) {
-    ULONG start_status = ERROR_GEN_FAILURE;
+    ULONG start_status = 0xFFFFFFFFu;
     ULONG enable_status = 0xFFFFFFFFu;
     ULONG disable_status = 0xFFFFFFFFu;
     ULONG stop_status = 0xFFFFFFFFu;
     TRACEHANDLE session_handle = 0;
     int session_started = 0;
+
+    DWORD token_error = ERROR_SUCCESS;
+    const int administrator_role = ai_is_administrator(&token_error);
+    if (administrator_role < 0) {
+        fwprintf(stderr, L"Could not inspect current token membership: %lu\n", (unsigned long)token_error);
+        return 2;
+    }
+    if (administrator_role != 0) {
+        print_result(start_status, enable_status, disable_status, stop_status, 0, 1);
+        fwprintf(stderr, L"Refusing to run: use a non-elevated PowerShell session.\n");
+        return 2;
+    }
 
     GUID session_guid;
     HRESULT guid_status = CoCreateGuid(&session_guid);
@@ -91,7 +123,7 @@ int main(void) {
 
     start_status = StartTraceW(&session_handle, session_name, properties);
     if (start_status != ERROR_SUCCESS) {
-        print_result(start_status, enable_status, disable_status, stop_status, 0);
+        print_result(start_status, enable_status, disable_status, stop_status, 0, 0);
         return 1;
     }
     session_started = 1;
@@ -127,7 +159,7 @@ int main(void) {
         EVENT_TRACE_CONTROL_STOP
     );
 
-    print_result(start_status, enable_status, disable_status, stop_status, session_started);
+    print_result(start_status, enable_status, disable_status, stop_status, session_started, 0);
     return enable_status == ERROR_SUCCESS && stop_status == ERROR_SUCCESS
-        && (disable_status == ERROR_SUCCESS) ? 0 : 1;
+        && disable_status == ERROR_SUCCESS ? 0 : 1;
 }
