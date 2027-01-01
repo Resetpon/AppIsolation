@@ -7,7 +7,7 @@ if ($null -eq $compiler) {
     throw 'Clang was not found. Install the project Windows build requirements and reopen PowerShell.'
 }
 
-$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\\Installer\\vswhere.exe'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
     throw "Visual Studio discovery tool was not found: $vswhere"
 }
@@ -15,7 +15,7 @@ $vsInstall = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.
 if ([string]::IsNullOrWhiteSpace($vsInstall)) {
     throw 'The MSVC x64 tools installation was not found by vswhere.'
 }
-$vsDevCmd = Join-Path $vsInstall 'Common7\\Tools\\VsDevCmd.bat'
+$vsDevCmd = Join-Path $vsInstall 'Common7\Tools\VsDevCmd.bat'
 if (-not (Test-Path -LiteralPath $vsDevCmd -PathType Leaf)) {
     throw "Visual Studio environment initializer was not found: $vsDevCmd"
 }
