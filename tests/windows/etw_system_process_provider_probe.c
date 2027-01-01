@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <evntrace.h>
 #include <stdio.h>
+#include <string.h>
 #include <wchar.h>
 
 #ifndef SYSTEM_PROCESS_KW_GENERAL
@@ -41,9 +42,9 @@ static void print_result(
 
 int wmain(void) {
     ULONG start_status = ERROR_GEN_FAILURE;
-    ULONG enable_status = ERROR_NOT_ATTEMPTED;
-    ULONG disable_status = ERROR_NOT_ATTEMPTED;
-    ULONG stop_status = ERROR_NOT_ATTEMPTED;
+    ULONG enable_status = 0xFFFFFFFFu;
+    ULONG disable_status = 0xFFFFFFFFu;
+    ULONG stop_status = 0xFFFFFFFFu;
     TRACEHANDLE session_handle = 0;
     int session_started = 0;
 
@@ -118,9 +119,6 @@ int wmain(void) {
         );
     }
 
-    ZeroMemory(storage, sizeof(storage));
-    properties->Wnode.BufferSize = (ULONG)sizeof(storage);
-    properties->LoggerNameOffset = (ULONG)sizeof(EVENT_TRACE_PROPERTIES);
     stop_status = ControlTraceW(
         session_handle,
         session_name,
