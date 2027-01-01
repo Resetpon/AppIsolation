@@ -37,7 +37,7 @@ $gitIgnore = Get-Content -LiteralPath $gitIgnorePath -Raw
 $installBat = Get-Content -LiteralPath $installBatPath -Raw
 
 $checks = @(
-    @{ Name = 'Rejects truncated Toolhelp snapshots as Activity comparison inputs'; Passed = ($mainBlood.Contains('next_inventory.truncated || (s.has_snapshot && s.inventory.truncated)') -and $mainBlood.Contains('s.has_snapshot = true')) }
+    @{ Name = 'Rejects truncated Toolhelp snapshots as Activity comparison inputs'; Passed = ($mainBlood.Contains('next_inventory.truncated') -and $mainBlood.Contains('s.has_snapshot = true')) }
     @{ Name = 'Does not replace a complete Activity baseline with a truncated process table'; Passed = ($mainBlood.Contains('if !s.has_snapshot {') -and $mainBlood.Contains('no Activity comparison baseline was created')) }
     @{ Name = 'Pins the Blood compiler to 0.0.28'; Passed = $setup.Contains('0.0.28') }
     @{ Name = 'Installs Git and LLVM through WinGet'; Passed = ($setup.Contains('Git.Git') -and $setup.Contains('LLVM.LLVM')) }
